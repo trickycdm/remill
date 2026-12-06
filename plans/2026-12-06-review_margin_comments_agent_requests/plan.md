@@ -389,7 +389,7 @@ the reduced-motion workaround in `e2e/helpers/auth.ts`).
 
 ### PR 4 — framed pages · branch `feat/review-margin-4-frame`
 
-12. **The `positions` message.** Add the `positions` variant to `FrameMessage` and to
+12. **DONE** · **The `positions` message.** Add the `positions` variant to `FrameMessage` and to
     `parseFrameMessage` in `src/lib/frame/messages.ts` with the bounds given under "Frame mode".
     In `src/client/frame-bridge.ts`, after `paint()` and on scroll/resize (one per animation
     frame, only while threads are painted), send each painted thread's
@@ -398,7 +398,7 @@ the reduced-motion workaround in `e2e/helpers/auth.ts`).
     non-finite coordinate rejected, over-long id rejected), `src/client/frame-bridge.ts` — done
     when: the message tests pass. [workstream: E]
 
-13. **Lay cards out beside the frame.** In `frameDocument` (`src/client/review.ts`) keep the last
+13. **DONE** · **Lay cards out beside the frame.** In `frameDocument` (`src/client/review.ts`) keep the last
     `positions`, return them from `rects()` offset by the iframe's own top, and fire `onLayout` on
     each message. In `mount()` let a framed document use the margin layout at ≥1024px and the
     sheet (without markers) below it. CSS: under `.rm-viewer-review` the review column is 20rem
@@ -584,3 +584,9 @@ touches the MCP handler broadly and belongs with the agent-editing plan below.
   "All comments (n)" button. Markers never sit on text: a 20px round marker in the page gutter
   when there is one (≥22px), otherwise an 8px tab flush with the viewport edge; both have a 44px
   hit area extended inwards.
+- 2026-12-06 (PR 4): for framed pages the review column stays the iframe's flex sibling (20rem,
+  `overflow: hidden`, body class `rm-review-framed`) instead of being absolutely positioned beside
+  `#main-content`; cards have no `top` transition and lay out in the same frame a `positions`
+  message arrives, so they trail the frame's text by one frame. "n above" / "n below" reserve
+  their own space; cards are packed bottom-up within the column so they never overlap unless
+  there are more than fit. `frameDocument` keeps positions only for ids the shell asked it to paint.

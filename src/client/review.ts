@@ -213,6 +213,10 @@ function frameDocument(iframe: HTMLIFrameElement): ReviewDocument {
   let onPassageClick: (id: string) => void = () => {};
   let threads: readonly PaintThread[] = [];
   let active: string | null = null;
+  // The last positions the bridge reported (frame viewport coordinates), kept
+  // only for threads the shell itself asked it to paint.
+  let positions = new Map<string, { top: number; bottom: number }>();
+  let onLayout: () => void = () => {};
 
   // The frame is an opaque origin, so there is no target origin to name; the
   // messages carry only thread ids and quotes of the document's OWN text.
@@ -229,6 +233,14 @@ function frameDocument(iframe: HTMLIFrameElement): ReviewDocument {
       send({ rm: SHELL_MESSAGE, type: 'activate', id: active });
     } else if (message.type === 'focus') {
       onPassageClick(message.id);
+    } else if (message.type === 'positions') {
+      // Untrusted: ids the shell never asked to paint are dropped, and the
+      // layout clamps whatever remains inside the review column.
+      const known = new Set(threads.map((t) => t.id));
+      positions = new Map(
+        message.positions.filter((p) => known.has(p.id)).map((p) => [p.id, { top: p.top, bottom: p.bottom }]),
+      );
+      onLayout();
     } else if (!message.selection) {
       onSelection(null);
     } else {
@@ -255,6 +267,8 @@ function frameDocument(iframe: HTMLIFrameElement): ReviewDocument {
       // The frame is ONE region; the shell knows which field it is.
       threads = next.filter((t) => t.field === field).map(({ field: _field, ...t }) => t);
       active = null;
+      const known = new Set(threads.map((t) => t.id));
+      positions = new Map([...positions].filter(([id]) => known.has(id)));
       send({ rm: SHELL_MESSAGE, type: 'paint', threads });
     },
     activate(id) {
@@ -267,10 +281,16 @@ function frameDocument(iframe: HTMLIFrameElement): ReviewDocument {
     },
     onPassageClick: (cb) => void (onPassageClick = cb),
     clearSelection: () => send({ rm: SHELL_MESSAGE, type: 'clear-selection' }),
-    // Positions inside the frame are not known to the shell yet (a later step
-    // has the bridge report them).
-    rects: () => new Map(),
-    onLayout: () => {},
+    // The bridge reports frame-viewport positions; the shell's are those plus
+    // the frame's own top.
+    rects() {
+      const offset = iframe.getBoundingClientRect().top;
+      return new Map([...positions].map(([id, p]) => [id, { top: p.top + offset, bottom: p.bottom + offset }]));
+    },
+    onLayout(cb) {
+      onLayout = cb;
+      window.addEventListener('resize', cb);
+    },
   };
 }
 
@@ -312,8 +332,9 @@ function mount(panelId: string): void {
   const composerEl = () => document.querySelector<HTMLFormElement>('[data-rm-composer]');
   const cardEl = (id: string) => document.getElementById(`comment-${id}`);
 
-  // The layout is chosen by classes on <body> (see the file header). Framed
-  // pages keep the docked column the viewer lays out itself.
+  // The layout is chosen by classes on <body> (see the file header). A framed
+  // page adds `rm-review-framed`: its panel is a column beside the iframe (a
+  // flex sibling), not one beside #main-content.
   const isMargin = () => body.classList.contains('rm-review-margin');
   const isSheet = () => body.classList.contains('rm-review-sheet');
   /** Either island layout is on (not framed, not without JavaScript). */
@@ -451,6 +472,44 @@ function mount(panelId: string): void {
     for (const [key, btn] of existing) if (!keep.has(key)) btn.remove();
   }
 
+  // ── Framed pages: "n above" / "n below" ──────────────────────────────────
+  let edgeTargets: { above: string | null; below: string | null } = { above: null, below: null };
+  /** Pinned buttons for cards whose passage is scrolled out of the frame. Kept
+   *  in the panel (their own `data-rm-edge` nodes; a morph drops them and the
+   *  next layout rebuilds them). */
+  function edgeButtons(
+    p: HTMLElement,
+    nAbove: number,
+    nBelow: number,
+    minTop: number,
+    targets: { above: string | null; below: string | null } | null,
+  ): { above: HTMLElement | null; below: HTMLElement | null } {
+    const out: { above: HTMLElement | null; below: HTMLElement | null } = { above: null, below: null };
+    if (!framed) return out;
+    if (targets) edgeTargets = targets;
+    for (const dir of ['above', 'below'] as const) {
+      const n = dir === 'above' ? nAbove : nBelow;
+      let btn = p.querySelector<HTMLButtonElement>(`:scope > [data-rm-edge=${dir}]`);
+      if (!n) {
+        btn?.remove();
+        continue;
+      }
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('data-rm-edge', dir);
+        btn.className = 'rm-review-edge';
+        p.append(btn);
+      }
+      const text = `${n} ${dir}`;
+      if (btn.textContent !== text) btn.textContent = text;
+      btn.setAttribute('aria-label', `Show ${n} ${n === 1 ? 'comment' : 'comments'} ${dir}`);
+      if (dir === 'above') btn.style.top = `${minTop}px`;
+      out[dir] = btn;
+    }
+    return out;
+  }
+
   /** Place every open card (and the opened composer) level with its passage. */
   function layout(): void {
     const p = panel();
@@ -458,42 +517,106 @@ function mount(panelId: string): void {
     if (!p) return;
     const cards = [...p.querySelectorAll<HTMLElement>('[data-rm-thread][data-rm-status=open]')];
     const composer = composerEl();
-    if (isSheet()) renderMarkers(main);
+    if (isSheet() && !framed) renderMarkers(main);
     else removeMarkers();
     if (!inMargin()) {
-      for (const el of [...cards, composer]) if (el) el.style.top = '';
+      for (const el of [...cards, composer]) {
+        if (!el) continue;
+        el.style.top = '';
+        el.removeAttribute('data-rm-offscreen');
+      }
+      edgeButtons(p, 0, 0, 0, null);
       if (main) main.style.minHeight = '';
       return;
     }
     const panelRect = p.getBoundingClientRect();
     const rects = doc.rects();
-    const items: StackItem[] = cards.map((el) => {
+    // The review column's height: all that frame-supplied positions may use.
+    const colH = Math.max(0, p.clientHeight);
+    const header = p.querySelector<HTMLElement>('[data-rm-jump]');
+    const headerBottom = header ? header.offsetHeight + 8 : 0;
+    // Framed: the document scrolls INSIDE the frame, so a passage can be out of
+    // sight. Its card is then hidden and counted in an "n above/below" button —
+    // unless it is the open card, which is clamped into the column instead.
+    // Which cards are hidden does not depend on where anything is laid out, so
+    // the buttons are decided first and the cards then stay clear of them.
+    const frameBox = framed ? iframe!.getBoundingClientRect() : null;
+    const above: string[] = [];
+    const below: string[] = [];
+    const hidden = new Set<string>();
+    if (frameBox) {
+      for (const el of cards) {
+        const id = el.getAttribute('data-rm-thread')!;
+        const r = rects.get(id);
+        if (!r || id === activeId) continue;
+        if (r.bottom < frameBox.top) above.push(id);
+        else if (r.top > frameBox.bottom) below.push(id);
+        else continue;
+        hidden.add(id);
+      }
+    }
+    let minTop = headerBottom;
+    let maxBottom = colH;
+    if (framed) {
+      const nearest = (ids: string[], by: 'bottom' | 'top', dir: 1 | -1) =>
+        ids.slice().sort((a, b) => dir * ((rects.get(a)?.[by] ?? 0) - (rects.get(b)?.[by] ?? 0)))[0] ?? null;
+      const buttons = edgeButtons(p, above.length, below.length, headerBottom - 4, {
+        above: nearest(above, 'bottom', -1),
+        below: nearest(below, 'top', 1),
+      });
+      // Cards start below "n above" and end above "n below".
+      if (buttons.above) minTop = headerBottom - 4 + buttons.above.offsetHeight + 8;
+      if (buttons.below) maxBottom = colH - 8 - buttons.below.offsetHeight - 8;
+    }
+    const clampTop = (top: number, height: number) =>
+      Math.min(Math.max(top, minTop), Math.max(minTop, maxBottom - height));
+    const items: StackItem[] = [];
+    for (const el of cards) {
       const id = el.getAttribute('data-rm-thread')!;
+      const r = rects.get(id);
+      const hide = hidden.has(id);
+      el.toggleAttribute('data-rm-offscreen', hide);
+      if (hide) continue;
       // Threads with no passage (whole-document comments, text that is gone)
       // collect at the top of the column.
-      return { id, top: (rects.get(id)?.top ?? panelRect.top) - panelRect.top, height: el.offsetHeight };
-    });
+      let top = (r?.top ?? panelRect.top) - panelRect.top;
+      if (frameBox && r && id === activeId) top = clampTop(top, el.offsetHeight);
+      items.push({ id, top, height: el.offsetHeight });
+    }
     const composerOpen = !!composer && activeId === 'composer' && composerTop !== null;
     if (composer && composerOpen && composerTop !== null) {
+      const top = composerTop - window.scrollY - panelRect.top;
       items.push({
         id: 'composer',
-        top: composerTop - window.scrollY - panelRect.top,
+        top: frameBox ? clampTop(top, composer.offsetHeight) : top,
         height: composer.offsetHeight,
       });
     }
     // Cards with no passage start below the column's header (the pill).
-    const header = p.querySelector<HTMLElement>('[data-rm-jump]');
-    const minTop = header ? header.offsetHeight + 8 : 0;
     const tops = stackCards(items, { gap: 8, activeId, minTop });
     let lowest = 0;
-    for (const item of items) {
-      const top = tops.get(item.id) ?? 0;
+    const placed = items.map((item) => ({ item, top: tops.get(item.id) ?? 0 }));
+    if (framed) {
+      // Nothing, whatever frame data said, leaves the column or covers an edge
+      // button: from the bottom up, pull cards back inside [minTop, maxBottom],
+      // keeping them apart where there is room.
+      placed.sort((a, b) => a.top - b.top);
+      let limit = maxBottom;
+      for (let i = placed.length - 1; i >= 0; i--) {
+        const entry = placed[i]!;
+        entry.top = Math.max(minTop, Math.min(entry.top, limit - entry.item.height));
+        limit = entry.top - 8;
+      }
+    }
+    for (const { item, top } of placed) {
       const el = item.id === 'composer' ? composer : cardEl(item.id);
       if (el) el.style.top = `${Math.round(top)}px`;
       lowest = Math.max(lowest, top + item.height);
     }
-    // A card ending below the document must not run past the footer.
-    if (main) main.style.minHeight = lowest > 0 ? `${Math.ceil(lowest)}px` : '';
+    if (!framed && main) {
+      // A card ending below the document must not run past the footer.
+      main.style.minHeight = lowest > 0 ? `${Math.ceil(lowest)}px` : '';
+    }
   }
 
   let layoutQueued = false;
@@ -505,7 +628,10 @@ function mount(panelId: string): void {
       layout();
     });
   };
-  doc.onLayout(scheduleLayout);
+  // A frame's positions arrive already throttled to one per animation frame
+  // (by the bridge): laying out at once keeps a card one frame behind its
+  // passage while the frame scrolls, not two.
+  doc.onLayout(framed ? layout : scheduleLayout);
   // Cards change height when opened, and the composer when typed into.
   const sizes = new ResizeObserver(scheduleLayout);
   function observeSizes(): void {
@@ -721,7 +847,8 @@ function mount(panelId: string): void {
       card.focus({ preventScroll: true });
       const r = doc.rects().get(id);
       if (r) {
-        if (r.bottom < 0 || r.top > window.innerHeight) doc.reveal(id);
+        const bounds = iframe ? iframe.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+        if (r.bottom < bounds.top || r.top > bounds.bottom) doc.reveal(id);
       } else {
         card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       }
@@ -758,6 +885,13 @@ function mount(panelId: string): void {
     if (marker) {
       const ids = (marker.getAttribute('data-rm-marker-threads') ?? '').split(' ').filter(Boolean);
       if (ids[0]) openCard(ids[0], marker, ids);
+      return;
+    }
+    const edge = target?.closest?.<HTMLElement>('[data-rm-edge]');
+    if (edge) {
+      // Only a button the island rendered, naming a thread it laid out itself.
+      const id = edgeTargets[edge.getAttribute('data-rm-edge') as 'above' | 'below'];
+      if (id) doc.reveal(id);
       return;
     }
     if (target?.closest?.('[data-rm-show-all]')) {
@@ -870,7 +1004,16 @@ function mount(panelId: string): void {
       const el = n instanceof Element ? n : n.parentElement;
       return !!el?.closest(`#${panelId}`);
     };
-    if (!records.some((r) => inPanel(r.target) || r.target === document.body)) return;
+    // The island's own edge buttons coming and going are not a morph.
+    const ours = (n: Node) => n instanceof HTMLElement && n.hasAttribute('data-rm-edge');
+    const relevant = (r: MutationRecord) => {
+      if (!inPanel(r.target) && r.target !== document.body) return false;
+      const host = r.target instanceof Element ? r.target : r.target.parentElement;
+      if (host?.closest('[data-rm-edge]')) return false;
+      const moved = [...r.addedNodes, ...r.removedNodes];
+      return !(moved.length > 0 && moved.every(ours));
+    };
+    if (!records.some(relevant)) return;
     const current = composerEl();
     if (current !== composer) {
       composer = current;
@@ -892,7 +1035,8 @@ function mount(panelId: string): void {
   }).observe(document.body, { childList: true, subtree: true, characterData: true });
 
   // ── Start ───────────────────────────────────────────────────────────────
-  if (!framed) {
+  {
+    if (framed) body.classList.add('rm-review-framed');
     const wide = window.matchMedia('(min-width: 1024px)');
     const modeOf = (matches: boolean) => (matches ? 'margin' : 'sheet');
     setLayout(modeOf(wide.matches));

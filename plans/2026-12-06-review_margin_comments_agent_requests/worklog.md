@@ -16,3 +16,5 @@
 | 2026-12-06 08:45 | RE-PLAN | REST ask route removed: every bearer token is a kind-`agent` principal, so it could never succeed. Asking is session-only (step 18) |
 | 2026-12-06 09:00 | Steps 10–11 DONE | Below 1024px: panel out of the page flow, gutter markers grouped by `groupByProximity`, bottom sheet with focus / compose / all modes and a sticky bar; narrow e2e describe rewritten (markers never intersect a passage, no overflow at 320/390, axe closed + open, resize round trip) |
 | 2026-12-06 09:10 | VERIFY PR 3 | lint clean; full unit suite green; full e2e 125 passed + 1 flaky-on-retry in `revision-diff.spec.ts` (not touched by this work) |
+| 2026-12-06 09:50 | Steps 12–13 DONE | `positions` frame message (≤500 entries, validated, untrusted); framed pages use the margin layout (column beside the iframe, "n above/below" for passages scrolled out of the frame) and the sheet on narrow screens; old 45dvh strip removed; forged-positions and 501-entry e2e tests |
+| 2026-12-06 10:00 | VERIFY PR 4 | lint clean; 959 unit tests; full e2e 129/129 on fresh D1 + KV; screenshots of the framed layout checked (fixed "n above" overlapping a card) |
