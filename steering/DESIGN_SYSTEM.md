@@ -287,3 +287,26 @@ runtime icon-name lookup.
   bounding boxes and `scrollWidth/scrollHeight <= clientWidth/clientHeight`; visibility and text
   assertions pass on a collapsed or overflowing layout.
 
+## Lessons from the margin comment cards (D67)
+
+- **Two forms of one card.** A compact card (badges, author, the comment clamped to two lines, a
+  reply count) is what the margin shows; an open card shows everything. The open card takes a
+  `pop` ink left border so the active thread is the one coloured thing in the column. Compact is
+  CSS over the same markup (`data-rm-more` marks what it hides), never a second copy of the text.
+- **One copy of text per card.** A duplicate summary or popover doubles every `getByText` locator
+  and every screen-reader announcement. The toggle is an empty stretched `<button>` carrying only
+  an accessible label.
+- **"Comments (n)" is the column's header**, a quiet text control on the page canvas that cards
+  scroll under, not a floating button. On wide screens a fixed pill covers the cards at
+  1024-1280px. The pill form survives only on narrow screens.
+- **Outcomes use a toast when the header is hidden.** The margin layout hides the panel header
+  that normally holds status messages, so outcomes show as a small fixed toast (a status clears
+  after 8 seconds; an error stays).
+- **Marker sizes on narrow screens.** A 20px round marker in the page gutter when there is one
+  (22px or more); otherwise an 8px tab flush with the viewport edge. Both have a 44px hit area
+  extended inwards, and neither may sit on text.
+- **Hidden-by-default controls are unlayered CSS, not the `hidden` utility.** A component's own
+  display utility (`flex`, `inline-flex`) beats `hidden`, so the control shows anyway. The layout
+  rules for review sit outside `@layer components` for the same reason: a layered rule loses to
+  the panel's utility classes whatever its specificity. Cancel and Close are hidden by default
+  and shown only where they act.

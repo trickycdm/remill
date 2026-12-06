@@ -86,7 +86,7 @@ export function PublicShell({
             <strong class="font-semibold">You've been asked to review this.</strong> Select any text to comment
             on it, or leave a general comment.
           </span>
-          <a href="#rm-review-panel" class={BANNER_LINK}>
+          <a href="#rm-review-panel" data-rm-jump="open" class={BANNER_LINK}>
             Go to comments
           </a>
         </div>

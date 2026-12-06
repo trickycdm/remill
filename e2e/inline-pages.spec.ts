@@ -135,9 +135,13 @@ test.describe.serial('Built-in Pages — inline document, comments, private by d
     await page.goto(viewPath);
     await page.getByRole('link', { name: 'Comments', exact: true }).click();
     await page.waitForURL(`**${viewPath}?review=1`);
-    await expect(panel(page)).toBeVisible();
+    // Wide screens: the cards sit in the margin; the pill is the way into the list.
+    await expect(panel(page)).toBeAttached();
+    await expect(panel(page).getByRole('button', { name: /^Comments \(0\)$/ })).toBeVisible();
 
+    // Select text, press the floating button, comment in the composer it opens.
     await select(page, 'grew 12%');
+    await page.getByRole('button', { name: 'Comment', exact: true }).click();
     await expect(panel(page).locator('[data-rm-quote-preview]')).toHaveText('grew 12%');
     await panel(page).getByRole('textbox', { name: /^Comment/ }).fill('Source for this?');
     await panel(page).getByRole('button', { name: 'Add comment' }).click();
@@ -146,8 +150,9 @@ test.describe.serial('Built-in Pages — inline document, comments, private by d
     // Anchored against the stored document (its <title> did not shift the
     // match), and painted on the page itself.
     const card = panel(page).locator('article', { hasText: 'Source for this?' });
+    await card.getByRole('button', { name: /^Thread by/ }).click();
     await expect(card.locator('blockquote')).toHaveText('grew 12%');
-    await expect(card.getByText('Outdated')).toHaveCount(0);
+    await expect(card.getByText(/(Text|Figure) changed/)).toHaveCount(0);
     await expect.poll(() => highlights(page)).toBe(1);
 
     await page.reload();

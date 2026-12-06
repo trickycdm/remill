@@ -5,6 +5,7 @@ import { getDb, type Database } from '@/db/client';
 import { seedRoles, makePrincipal } from '@/test/access';
 import * as collectionsService from '@/services/collections';
 import * as access from '@/services/access';
+import * as comments from '@/services/comments';
 import { recentAudit } from '@/db/queries/audit';
 import type { Principal } from '@/access';
 import type { CollectionDefinition } from '@/fields/types';
@@ -286,6 +287,45 @@ describe('MCP server — a fixed, permission-filtered tool set (Phase 7, D65)', 
     expect(saved).toMatchObject({ revision: 2, resolvedThreads: [thread.root.id] });
     const [after] = await json('list_comments', { collection: 'reports', id: doc.id });
     expect(after.root).toMatchObject({ status: 'resolved', resolvedRevision: 2 });
+  });
+
+  it('D68: list_comments filters by requested, and a read with an API token marks asked threads seen', async () => {
+    await collectionsService.createCollection(
+      db,
+      admin,
+      {
+        slug: 'reports',
+        name: 'Reports',
+        shape: 'collection',
+        fields: [
+          { key: 'title', type: 'text', required: true },
+          { key: 'page', type: 'html' },
+        ],
+      },
+      NOW,
+    );
+    const call = async (name: string, args: object) => {
+      const r = await mcp(editorToken, 'tools/call', { name, arguments: args });
+      return JSON.parse(r.body.result.content[0].text);
+    };
+    const doc = await call('create_document', {
+      collection: 'reports',
+      data: { title: 'Q3', page: '<p>Revenue grew 12% in Q3.</p>' },
+    });
+    const asked = await call('add_comment', { collection: 'reports', id: doc.id, body: 'Tighten this' });
+    await call('add_comment', { collection: 'reports', id: doc.id, body: 'Unrelated' });
+    await comments.requestAgent(db, admin, 'reports', doc.id, asked.root.id, true, NOW);
+
+    const filtered = await call('list_comments', { collection: 'reports', id: doc.id, requested: true });
+    // The agent's own response still shows `requested`; the read then marks it seen.
+    expect(filtered.map((t: { root: { id: string } }) => t.root.id)).toEqual([asked.root.id]);
+    expect(filtered[0].root.agent).toMatchObject({ state: 'requested', principalId: null });
+
+    const again = await call('list_comments', { collection: 'reports', id: doc.id, requested: true });
+    expect(again[0].root.agent).toMatchObject({ state: 'seen', name: 'editor-bot', seenAt: expect.any(String) });
+    expect(again[0].root.agent.principalId).toBeTruthy();
+    const all = await call('list_comments', { collection: 'reports', id: doc.id });
+    expect(all.find((t: { root: { body: string } }) => t.root.body === 'Unrelated').root.agent).toBeNull();
   });
 
   it('D55: an agent that may update (but not comment) reads and resolves review threads', async () => {

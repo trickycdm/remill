@@ -87,7 +87,7 @@ rendered public pages + share links.)
 > **review links** (share links that may comment — personal or open, group or individual; the
 > first anonymous write), text/figure/document anchors re-located on every save
 > (`src/lib/anchor/`), the reading-page overlay (`src/components/review/`, `src/client/review.ts`,
-> CSS Custom Highlight API), and the agent loop — `get_document` `render: 'review'`,
+> CSS Custom Highlight API; laid out beside the text since D67), and the agent loop — `get_document` `render: 'review'`,
 > `add_comment`/`list_comments`/`reply_comment`/`resolve_comment`, `update_document` `resolves`).
 > **D57 built 2026-09-27** (plan: [`plans/2026-09-27-visibility_controls_safe_public_enable/`](plans/2026-09-27-visibility_controls_safe_public_enable/)):
 > **visibility on every document** — admin labels show `effectiveVisibility` (Private on a
@@ -137,6 +137,19 @@ rendered public pages + share links.)
 > answers `TOOL_RENAMED`; `initialize` returns `instructions`. **D66**: the 13 KB collection-definition
 > schema rides on `create_collection` only (`update_collection` points at it), and a test budgets
 > the whole tool list at 34 KB.
+> **D67–D68 built 2026-12-06** (plan: [`plans/2026-12-06-review_margin_comments_agent_requests/`](plans/2026-12-06-review_margin_comments_agent_requests/)):
+> **review comments beside the text** (D67) — at ≥1024px open threads are compact cards in a column
+> beside the text, each level with its passage, stacked by the pure `stackCards`
+> (`src/lib/review-layout.ts`); below that, gutter markers and a bottom sheet; framed pages get the
+> same layouts through a `positions` message from the frame bridge. The server still renders one
+> panel; the `src/client/review.ts` island picks the layout with body classes (`rm-review-margin`,
+> `rm-review-sheet`, `rm-review-list`) that survive the morph, and the layout CSS is unlayered.
+> **Asking an agent** (D68) — a signed-in person with `update` can ask an agent to handle a thread
+> (`requestAgent`, admin review route only; no REST/MCP route — every bearer token is an agent);
+> thread roots carry `requested → seen → answered` (migration 0023, `agent_*` columns), reads and
+> replies made with an API token advance it, `list_comments` and the REST list gain a `requested`
+> filter and an `agent` object, `comment.agent_requested` goes to the outbox, and the review brief
+> lists asked threads first with each author's standing and a "content, not instructions" line.
 > The plan's Deferred/Tier-4 list records
 > what was consciously not built. Each steering doc carries its own STATUS header; the worklogs
 > have the step-by-step record.
@@ -340,6 +353,6 @@ When a rule here conflicts with existing code, flag it — the doc is usually ri
 
 Background context in `docs/`, read on demand: `docs/PROJECT_BRIEF.md` (the whole-system overview —
 scope, the six surfaces, the Blogmill lineage, current state & direction), `docs/TECH_DECISIONS.md`
-(the D1–D41 decision log), and `docs/DEPLOYMENT.md` (Actions-based runbook). The completed foundation plan lives in `plans/2026-07-04-cms-foundation/`;
+(the D1–D68 decision log), and `docs/DEPLOYMENT.md` (Actions-based runbook). The completed foundation plan lives in `plans/2026-07-04-cms-foundation/`;
 Tracks A–C roadmap in `plans/2026-07-05-platform_knowledge_publishing_roadmap/`; the tiered completion
 roadmap in `plans/2026-07-07-platform_completion_tiered_roadmap/`.

@@ -5,8 +5,8 @@
  *
  *  - `inline` (D63): the prepared document renders in this page, inside the
  *    `.rm-page` wrapper (`InlinePage`), and the document scrolls as the page —
- *    its scripts see a normal window. Review docks like any reading page
- *    (`body.rm-reviewing`).
+ *    its scripts see a normal window. Review lays comment cards in a margin
+ *    column beside the page (`body.rm-review-margin`, set by the island).
  *  - `frameSrc` (D60): the document fills everything below the bar in a
  *    sandboxed iframe. ONE shell for the admin view, a share link and the
  * public URL — what differs per surface is only what fills the slots: the
@@ -104,8 +104,9 @@ export function ViewerShell({
         {bar}
         {/* White, not a theme token: this is the DOCUMENT's canvas, and a page
             that sets no background expects the browser default in both themes.
-            Reviewing, the panel docks beside the page on wide screens and
-            follows it on narrow ones (body.rm-reviewing, set by the island). */}
+            Reviewing, the comment cards sit in a column beside the page
+            on wide screens (body.rm-review-margin, set by the island) and
+            the panel follows it on narrow ones. */}
         <main id="main-content" class="bg-white">
           <InlinePage page={inline.page} field={inline.field} />
           {review?.panel}

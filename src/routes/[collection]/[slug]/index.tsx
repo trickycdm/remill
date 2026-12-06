@@ -121,7 +121,8 @@ export const onRequestGet = factory.createHandlers(async (c) => {
 
     // Inline mode (D63): the page renders IN the viewer shell — the document's
     // own head (title, OG, canonical) on the shell, its body in place. In
-    // preview, `?review=1` docks the principal's review panel beside it.
+    // preview, `?review=1` adds the principal's review panel — comment cards in a
+    // margin column beside the text on wide screens (D67).
     if (inlineHtml !== null) {
       usePagePolicy(c);
       c.header('Cache-Control', 'no-store');

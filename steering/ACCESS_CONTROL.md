@@ -106,7 +106,11 @@
      or a self-typed name on an open link, carried by an HMAC cookie bound to the grant
      (`src/lib/reviewer-cookie.ts`). Reviewers may create, reply, delete their own, and mark
      themselves done; resolving threads is principal-only (`assertAccountHolder` refuses the
-     link principal explicitly, since the link's `comment` would otherwise pass). Thread
+     link principal explicitly, since the link's `comment` would otherwise pass). **Asking an
+     agent to handle a thread (D68) follows the same line**: only a signed-in account holder who
+     may `update` the document can ask or cancel. Never a review-link reviewer (anonymous writers
+     must not cause agent work), never an API-token caller (an agent cannot ask itself), and the
+     route is the admin review route only. Thread
      visibility is decided in the comments service, not `authorize()`: principals see all;
      reviewers see their own, `shared` principal threads, and — while their link is `group` —
      other `group` links' threads, read LIVE from `review_mode` (flipping a link re-scopes its

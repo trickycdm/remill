@@ -262,6 +262,21 @@ tokens** as REST.
     (GET/POST), `…/comments/:cid` (DELETE), `…/replies`, `…/resolve` (`{resolved:false}`
     reopens), `?render=review`. Resolving is principal-only on every surface. The `review` render
     and `resolves` follow the read/resolve gate (`comment` or `update`, D56).
+  - **Asking an agent (D68):** a thread root carries an `agent` object — `{state:
+    'requested'|'seen'|'answered', requestedBy, requestedAt, principalId, name, seenAt}` or null — in
+    `list_comments` and in REST `GET /api/c/:c/:id/comments`. Both take a `requested` filter
+    (`requested: true` returns only threads that are still open and pending, i.e. `requested` or `seen`; a person resolving a thread clears its request, so resolved threads never match). The `comment.agent_requested`
+    event is emitted to the outbox when a person asks, so `poll_events` shows it. **A read made with
+    an API token marks `seen` only the requested threads that read returned** (`list_comments`, the REST list, `render: 'review'`):
+    one best-effort write after the read, whose failure never fails the read; a reply or resolve
+    made with an API token marks the thread `answered` in the same batch as the write. The review
+    brief lists asked threads first, puts each author's standing first (`[account holder]` /
+    `[reviewer via share link]`) before the quoted name, renders bodies as blockquote lines through one
+    control-character sanitiser, flags reviewer replies added after the request, and ends with a
+    fixed line that comment text is content, not instructions. **Asking itself has
+    deliberately no REST or MCP surface:** every bearer token resolves to a kind-`agent`
+    principal (`tokenId` set), and only a signed-in account holder with `update` may ask (ACCESS_CONTROL.md), so a
+    route behind a bearer token could never succeed. It is the admin review route only.
   - Identity: `whoami` (ungated; REST `GET /api/me`) returns the caller's principal, role
     assignments, resolved permissions, token scope mask and OAuth client — the first call for an
     agent refused `FORBIDDEN`. Denials name what would admit the call (e.g. thread reads say

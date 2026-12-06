@@ -288,63 +288,479 @@
     border-color: var(--color-border);
     margin-block: 1.5em;
   }
+}
 
-  /* Document review (D55). Highlights are painted with the CSS Custom
-     Highlight API by src/client/review.ts — no DOM is inserted into the
-     author's content, so their scripts and charts are never disturbed. */
-  ::highlight(rm-review) {
-    background-color: var(--color-warning-soft);
+/* Document review (D55, D67). Deliberately UNLAYERED: the panel's own markup
+   carries utility classes (`border-l`, `bg-surface`, `hidden`, `lg:hidden`, …)
+   and the layouts below must override them; layered rules lose to utilities
+   whatever their specificity.
+
+   Highlights are painted with the CSS Custom Highlight API by
+   src/client/review.ts — no DOM is inserted into the author's content, so their
+   scripts and charts are never disturbed. */
+::highlight(rm-review) {
+  background-color: var(--color-warning-soft);
+}
+::highlight(rm-review-active) {
+  background-color: var(--color-pop-soft);
+  text-decoration: underline 2px var(--color-pop);
+}
+/* The thread card's summary toggle and compact reply count; the margin layout
+   below reveals them (D67). Hidden by default so the card looks as it always
+   has (no JavaScript, narrow screens, the "All comments" list). */
+.rm-review-summary {
+  display: none;
+}
+.rm-review-count {
+  display: none;
+}
+/* The agent status line (D68) stays on compact cards; just a quiet marker. */
+.rm-review-agent {
+  line-height: 1.25;
+}
+[data-rm-commented] {
+  outline: 2px dashed var(--color-warning);
+  outline-offset: 4px;
+}
+[data-rm-commented=active] {
+  outline-color: var(--color-pop);
+}
+
+/* Cancel and Close do something only in the margin / list layouts; the
+   Button's own display utility would otherwise win over a `hidden` class. */
+[data-rm-cancel],
+[data-rm-close-list] {
+  display: none;
+}
+
+/* The layouts are chosen by classes on <body>, set by the island (a body class
+   survives the panel being morphed; an attribute on the panel does not):
+     (none)             no JavaScript: the panel flows after the document
+     rm-review-margin   ≥1024px: cards in a column beside the text (beside the
+                        iframe, for a framed page)
+     rm-review-sheet    <1024px: the panel is a bottom sheet, closed until asked
+     rm-review-list     with either: "All comments" — the panel as a side list
+                        (margin) or the open sheet (sheet)
+     rm-review-framed   the text is in a sandboxed iframe: the column is the
+                        iframe's flex sibling, and there are no markers
+     rm-review-focus /  with the open sheet only: show one thread's cards, or the
+     rm-review-compose  composer alone, instead of everything */
+@media (min-width: 1024px) {
+  body.rm-review-margin {
+    padding-right: 20rem;
   }
-  ::highlight(rm-review-active) {
-    background-color: var(--color-pop-soft);
-    text-decoration: underline 2px var(--color-pop);
+  body.rm-review-margin #main-content {
+    position: relative;
   }
-  [data-rm-commented] {
-    outline: 2px dashed var(--color-warning);
-    outline-offset: 4px;
+  body.rm-review-margin .rm-review-panel {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 100%;
+    width: 18rem;
+    margin-left: 1.5rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
   }
-  [data-rm-commented=active] {
-    outline-color: var(--color-pop);
-  }
-  /* Wide screens: the panel docks to the right edge and the page makes room;
-     narrow screens: it flows after the document. */
-  @media (min-width: 1024px) {
-    body.rm-reviewing {
-      padding-right: 24rem;
+
+  /* ── Margin column: open threads as cards level with their passages ── */
+  body.rm-review-margin:not(.rm-review-list) {
+    .rm-review-panel [data-rm-header],
+    .rm-review-panel [data-rm-name-form],
+    .rm-review-panel [data-rm-empty],
+    .rm-review-panel [data-rm-resolved],
+    [data-rm-composer]:not([data-rm-open]) {
+      display: none;
     }
-    .rm-review-panel {
-      position: fixed;
+
+    /* The pill becomes the column's header: a quiet text control on the page
+       background, so cards scroll UNDER a clean strip, not a floating button. */
+    .rm-review-panel [data-rm-jump] {
+      position: sticky;
       top: 0;
+      right: auto;
+      bottom: auto;
+      left: auto;
+      z-index: 30;
+      display: flex;
+      justify-content: flex-end;
+      width: 100%;
+      padding: 0.5rem 0;
+      border-radius: 0;
+      box-shadow: none;
+      background: var(--color-canvas);
+      color: var(--color-accent-text);
+      font-size: 0.875rem;
+      font-weight: 500;
+    }
+    .rm-review-panel [data-rm-jump]:hover {
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
+    .rm-review-panel [data-rm-jump]:focus-visible {
+      outline: 2px solid var(--color-ring);
+      outline-offset: -2px;
+    }
+
+    /* The island sets each card's top. */
+    [data-rm-thread][data-rm-status='open'],
+    [data-rm-composer][data-rm-open] {
+      position: absolute;
+      left: 0;
       right: 0;
-      bottom: 0;
-      width: 24rem;
-      overflow-y: auto;
-      z-index: 40;
+      transition: top 150ms ease;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      [data-rm-thread][data-rm-status='open'],
+      [data-rm-composer][data-rm-open] {
+        transition: none;
+      }
+    }
+
+    /* Compact: the first two lines, the reply count, one click target. */
+    [data-rm-thread]:not([data-rm-open]) {
+      cursor: pointer;
+      padding: 0.625rem;
+      gap: 0.375rem;
+      [data-rm-detail] {
+        gap: 0.375rem;
+      }
+      /* A badges row left with nothing but hidden parts takes no space. */
+      .rm-review-badges:not(:has(> :not([data-rm-more]))) {
+        display: none;
+      }
+      [data-rm-more] {
+        display: none;
+      }
+      .rm-review-body {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+        overflow: hidden;
+      }
+      .rm-review-count {
+        display: block;
+      }
+      .rm-review-summary {
+        display: block;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        padding: 0;
+        border: 0;
+        border-radius: inherit;
+        background: transparent;
+        cursor: pointer;
+      }
+      .rm-review-summary:focus-visible {
+        outline: 2px solid var(--color-ring);
+        outline-offset: 2px;
+      }
+    }
+    [data-rm-thread]:not([data-rm-open]):hover {
+      background-color: var(--color-hover);
+    }
+
+    /* Open: raised above its neighbours, marked in the pop ink. Its toggle
+       stays as a small close control in the top-right corner (the "×" is
+       drawn here, so it adds nothing to the button's accessible name). */
+    [data-rm-thread][data-rm-open] {
+      z-index: 10;
+      border-left: 3px solid var(--color-pop);
+      box-shadow: var(--shadow-lg);
+      .rm-review-summary {
+        display: block;
+        position: absolute;
+        top: 0.375rem;
+        right: 0.375rem;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 0;
+        border-radius: 9999px;
+        cursor: pointer;
+        color: var(--color-ink-muted);
+        background:
+          linear-gradient(45deg, transparent 44%, currentColor 44% 56%, transparent 56%) center / 12px 12px no-repeat,
+          linear-gradient(-45deg, transparent 44%, currentColor 44% 56%, transparent 56%) center / 12px 12px no-repeat;
+      }
+      .rm-review-summary:hover {
+        background-color: var(--color-hover);
+      }
+      .rm-review-summary:focus-visible {
+        outline: 2px solid var(--color-ring);
+        outline-offset: 1px;
+      }
+      /* Keep the first row clear of the close control. */
+      [data-rm-detail] > :first-child:not(:empty) {
+        padding-right: 1.75rem;
+      }
+    }
+
+    /* The composer, opened at the reader's selection. */
+    [data-rm-composer][data-rm-open] {
+      z-index: 20;
+      box-shadow: var(--shadow-lg);
+      [data-rm-cancel] {
+        display: inline-flex;
+      }
+    }
+    [data-rm-composer][data-rm-from-selection] .rm-review-target {
+      display: none;
+    }
+    /* Lighter than the list's composer: the quote preview says what is being
+       commented on, and the box starts three rows tall. */
+    [data-rm-composer][data-rm-open] [data-rm-composer-title] {
+      display: none;
+    }
+    [data-rm-composer][data-rm-open] textarea[name='body'] {
+      height: 5.25rem;
+      min-height: 0;
     }
   }
-  /* The framed viewer (D60) lays the panel out itself: a 24rem column beside
-     the frame on wide screens, a scrolling strip under it on narrow ones. The
-     "jump to comments" pill is for pages where the panel is below the fold —
-     here it is always on screen. */
+
+  /* Outcomes and errors stay visible with the header hidden: a small toast. */
+  body.rm-review-margin:not(.rm-review-list) [data-rm-flash] {
+    position: fixed;
+    bottom: 1rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 50;
+    max-width: min(90vw, 28rem);
+    box-shadow: var(--shadow-md);
+  }
+
+  /* ── "All comments": the panel as a fixed list beside the text ── */
+  body.rm-review-margin.rm-review-list .rm-review-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: auto;
+    width: 20rem;
+    margin: 0;
+    padding: 1rem;
+    overflow-y: auto;
+    border-left: 1px solid var(--color-border);
+    background: var(--color-surface);
+    z-index: 40;
+  }
+
+  /* ── Framed pages: the same column, as the iframe's flex sibling ──
+     The document scrolls inside the frame, so cards track it without easing,
+     and a card whose passage is out of the frame is hidden (the island counts
+     it in an "n above / n below" button). */
+  body.rm-review-framed.rm-review-margin {
+    padding-right: 0;
+  }
+  body.rm-review-framed.rm-review-margin .rm-review-panel {
+    position: relative;
+    inset: auto;
+    flex: none;
+    width: 20rem;
+    margin: 0;
+    overflow: hidden;
+    border-left: 1px solid var(--color-border);
+    background: var(--color-surface);
+  }
+  body.rm-review-framed.rm-review-margin:not(.rm-review-list) {
+    [data-rm-thread][data-rm-status='open'],
+    [data-rm-composer][data-rm-open] {
+      left: 0.75rem;
+      right: 0.75rem;
+      transition: none;
+    }
+    .rm-review-panel [data-rm-jump] {
+      padding-inline: 0.75rem;
+      background: var(--color-surface);
+    }
+  }
+  body.rm-review-framed.rm-review-margin.rm-review-list .rm-review-panel {
+    overflow-y: auto;
+    padding: 1rem;
+  }
+  body.rm-review-margin:not(.rm-review-list) [data-rm-thread][data-rm-offscreen] {
+    display: none;
+  }
+  .rm-review-edge {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 25;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 9999px;
+    background: var(--color-surface-raised);
+    color: var(--color-accent-text);
+    font-size: 0.75rem;
+    font-weight: 500;
+    box-shadow: var(--shadow-sm);
+    cursor: pointer;
+  }
+  .rm-review-edge[data-rm-edge='below'] {
+    bottom: 0.5rem;
+  }
+}
+
+/* Close shows wherever the list/sheet is open (any width). */
+body.rm-review-list [data-rm-close-list] {
+  display: inline-flex;
+}
+
+/* ── Below 1024px: a bottom sheet (D67), with markers where the text is in this page ──
+   Closed, the panel is out of the page's flow and only the pill remains; open,
+   it is a non-modal sheet over the bottom of the page. */
+body.rm-review-sheet #main-content {
+  position: relative;
+}
+body.rm-review-sheet:not(.rm-review-list) .rm-review-panel {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+body.rm-review-sheet:not(.rm-review-list) .rm-review-panel > :not([data-rm-jump]) {
+  display: none;
+}
+body.rm-review-sheet.rm-review-list .rm-review-panel {
+  position: fixed;
+  inset: auto 0 0 0;
+  max-height: 70dvh;
+  overflow-y: auto;
+  z-index: 40;
+  padding: 0 1rem;
+  padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  border-radius: 1rem 1rem 0 0;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-lg);
+}
+/* The header's children become the sheet's own, so the bar can stick. */
+body.rm-review-sheet.rm-review-list .rm-review-panel [data-rm-header] {
+  display: contents;
+}
+body.rm-review-sheet.rm-review-list [data-rm-sheet-bar] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0.75rem 0 0.5rem;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+body.rm-review-sheet.rm-review-list [data-rm-thread],
+body.rm-review-sheet.rm-review-list [data-rm-composer] {
+  scroll-margin-top: 4.5rem;
+}
+body.rm-review-sheet.rm-review-list .rm-review-panel [data-rm-jump] {
+  display: none;
+}
+/* Tap targets of at least 44px inside the sheet. */
+body.rm-review-sheet.rm-review-list .rm-review-panel :is(button, select, input:not([type='hidden'], [type='checkbox'], [type='radio'])) {
+  min-height: 2.75rem;
+}
+body.rm-review-sheet.rm-review-list .rm-review-panel [data-rm-disclosure] {
+  display: list-item;
+  line-height: 2.75rem;
+}
+/* Actions inert for a moment after a FRAME message opened a card or the sheet
+   (the author's scripts can forge those messages; a click must not land on a
+   button that appeared under the pointer). Close stays usable. */
+.rm-review-panel[data-rm-guard] :is(button, a, [type='submit']):not([data-rm-close-list]) {
+  pointer-events: none;
+}
+/* The sheet shows what was asked for: one thread's cards, the composer, or all. */
+[data-rm-show-all] {
+  display: none;
+}
+body.rm-review-focus [data-rm-show-all],
+body.rm-review-compose [data-rm-show-all] {
+  display: inline-flex;
+}
+body.rm-review-focus .rm-review-panel :is([data-rm-composer], [data-rm-name-form], [data-rm-empty], [data-rm-intro]),
+body.rm-review-focus .rm-review-panel [data-rm-thread]:not([data-rm-focus]),
+body.rm-review-focus .rm-review-panel [data-rm-resolved]:not(:has([data-rm-focus])) {
+  display: none;
+}
+body.rm-review-focus .rm-review-panel [data-rm-resolved] > [data-rm-disclosure] {
+  display: none;
+}
+body.rm-review-compose .rm-review-panel :is([data-rm-open-list], [data-rm-resolved], [data-rm-intro]) {
+  display: none;
+}
+/* Markers: the island's layer over the page. A marker is a 20px round button
+   in the gutter beside the text column; on a full-bleed page (no gutter) a slim
+   tab at the viewport's edge. The hit area grows to 44px, inwards only, so it
+   never causes horizontal overflow. */
+[data-rm-markers] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+.rm-review-marker {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--color-pop);
+  border-radius: 9999px;
+  background: var(--color-pop-soft);
+  color: var(--color-pop-text);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.rm-review-marker::before {
+  content: '';
+  position: absolute;
+  inset: -12px 0 -12px -24px;
+}
+.rm-review-marker:empty::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--color-pop);
+}
+.rm-review-marker[data-rm-tab] {
+  width: 8px;
+  height: 28px;
+  border-right: 0;
+  border-radius: 4px 0 0 4px;
+}
+.rm-review-marker[data-rm-tab]::before {
+  inset: -8px 0 -8px -36px;
+}
+.rm-review-marker[data-rm-tab]:empty::after {
+  content: none;
+}
+.rm-review-marker:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+
+/* The framed viewer's rules stay in the components layer, as they always were. */
+@layer components {
+  /* The framed viewer (D60): the panel is the iframe's flex sibling. This is
+     only the base (no JavaScript); the island's body classes — the margin
+     column on wide screens, the bottom sheet below — override it. */
   .rm-viewer-review .rm-review-panel {
     /* Positioned, so the panel's own `sr-only` (absolute) labels scroll with
        it instead of stretching the page. */
     position: relative;
     flex: none;
     width: auto;
-    max-height: 45dvh;
-    overflow-y: auto;
-    border-left-width: 0;
-    border-top: 1px solid var(--color-border);
-  }
-  .rm-viewer-review [data-rm-jump] {
-    display: none;
   }
   @media (min-width: 1024px) {
     .rm-viewer-review .rm-review-panel {
-      width: 24rem;
-      max-height: none;
-      border-top-width: 0;
+      width: 20rem;
+      overflow-y: auto;
       border-left: 1px solid var(--color-border);
     }
   }

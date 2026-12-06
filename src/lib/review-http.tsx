@@ -51,6 +51,9 @@ export function commentInputFromForm(form: Record<string, unknown>): comments.Ne
     body: str('body'),
     intent: str('intent') || undefined,
     visibility: str('visibility') || undefined,
+    // The service refuses this from anyone who may not ask (reviewers, API
+    // tokens); the reviewer route also drops it before the call.
+    askAgent: str('askAgent') === '1' ? true : undefined,
   };
 }
 
@@ -164,7 +167,7 @@ export async function principalPanel(
   return (
     <ReviewPanel
       base={`/admin/c/${collection}/${documentId}/review`}
-      viewer={{ kind: 'principal', principalId: principal.id, canModerate: data.canModerate }}
+      viewer={{ kind: 'principal', principalId: principal.id, canModerate: data.canModerate, canComment: data.canComment }}
       threads={data.threads}
       blocks={data.blocks}
       flash={flash}

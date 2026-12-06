@@ -1,6 +1,7 @@
 
 import { Hono, Env } from 'hono';
 
+import * as admin_c_collection_id_review_comments_commentId_agent from './routes/admin/c/[collection]/[id]/review/comments/[commentId]/agent';
 import * as admin_c_collection_id_review_comments_commentId_delete from './routes/admin/c/[collection]/[id]/review/comments/[commentId]/delete';
 import * as admin_c_collection_id_review_comments_commentId_replies from './routes/admin/c/[collection]/[id]/review/comments/[commentId]/replies';
 import * as admin_c_collection_id_review_comments_commentId_resolve from './routes/admin/c/[collection]/[id]/review/comments/[commentId]/resolve';
@@ -115,6 +116,7 @@ import * as mcp from './routes/mcp';
 import * as index from './routes';
 
 export const loadRoutes = <T extends Env>(app: Hono<T>) => {
+	app.post('/admin/c/:collection/:id/review/comments/:commentId/agent', ...admin_c_collection_id_review_comments_commentId_agent.onRequestPost);
 	app.post('/admin/c/:collection/:id/review/comments/:commentId/delete', ...admin_c_collection_id_review_comments_commentId_delete.onRequestPost);
 	app.post('/admin/c/:collection/:id/review/comments/:commentId/replies', ...admin_c_collection_id_review_comments_commentId_replies.onRequestPost);
 	app.post('/admin/c/:collection/:id/review/comments/:commentId/resolve', ...admin_c_collection_id_review_comments_commentId_resolve.onRequestPost);

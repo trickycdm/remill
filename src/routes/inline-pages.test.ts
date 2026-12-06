@@ -112,7 +112,7 @@ describe('inline pages (D63)', () => {
     expect(html).not.toContain('Second');
   });
 
-  it('?review=1 docks the review panel beside the page', async () => {
+  it('?review=1 adds the review panel beside the page', async () => {
     const html = await (await get(`/admin/c/reports/${docId}/view?review=1`, cookie)).text();
     expect(html).toContain('data-rm-review');
     expect(html).toContain('review.ts');

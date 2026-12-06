@@ -162,6 +162,13 @@
       "when": 1791130000000,
       "tag": "0022_builder_role",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1791140000000,
+      "tag": "0023_comment_agent_requests",
+      "breakpoints": true
     }
   ]
 }

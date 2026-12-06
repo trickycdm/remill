@@ -30,7 +30,8 @@ export interface EventInput {
     | 'collection.deleted'
     | 'comment.created'
     | 'comment.resolved'
-    | 'comment.reopened';
+    | 'comment.reopened'
+    | 'comment.agent_requested';
   readonly collection: string;
   readonly resource: string;
   readonly principalId: string;

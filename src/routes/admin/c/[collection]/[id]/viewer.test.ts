@@ -199,7 +199,7 @@ describe('admin framed viewer (D60)', () => {
     expect((await getShareOverview(db, admin, { ...PAGES, renderMode: 'raw' }, docId, opts, NOW)).reviewLinks).toBeNull();
   });
 
-  it('?review=1 docks the review panel beside a marked frame — on the current version only', async () => {
+  it('?review=1 adds the review panel beside a marked frame — on the current version only', async () => {
     const plain = await (await get(`${base}/view`)).text();
     expect(plain).not.toContain('data-rm-review');
     expect(plain).not.toContain('data-rm-frame=');

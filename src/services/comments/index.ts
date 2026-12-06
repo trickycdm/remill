@@ -26,6 +26,7 @@
 import type { Database } from '@/db/client';
 import { authorize, canAuthorize, anonymousPrincipal, type Grant, type Principal } from '@/access';
 import * as cq from '@/db/queries/comments';
+import type { EventInput } from '@/db/queries/events';
 import * as grantQ from '@/db/queries/grants';
 import * as dq from '@/db/queries/documents';
 import { getCollection } from '@/db/queries/collections';
@@ -35,8 +36,11 @@ import { canonicalDocument } from '@/lib/anchor/canonical';
 import { titleOf } from '@/lib/def-helpers';
 import { buildReviewBrief } from './review-brief';
 import { resolveAnchor, relocateAnchor, type AnchorInput } from '@/lib/anchor/anchor';
-import { InputValidationError, NotFoundError, BadRequestError, ForbiddenError } from '@/lib/errors';
+import { InputValidationError, NotFoundError, BadRequestError, ForbiddenError, ConflictError } from '@/lib/errors';
 import type { CollectionDefinition } from '@/fields/types';
+import { getLogger } from '@/lib/logger';
+
+const log = getLogger('comments');
 
 export type {
   CommentRecord,
@@ -45,6 +49,8 @@ export type {
   CommentAuthor,
   ReviewerRecord,
   ThreadStatus,
+  AgentRequest,
+  AgentRequestState,
 } from '@/db/queries/comments';
 export { COMMENT_INTENTS } from '@/db/queries/comments';
 export type { ReviewMode } from '@/db/queries/grants';
@@ -192,6 +198,8 @@ export interface ThreadFilters {
   readonly intent?: cq.CommentIntent;
   /** Only threads started by this reviewer. */
   readonly reviewerId?: string;
+  /** Only open threads asked of an agent and not yet answered (D68). */
+  readonly requested?: boolean;
 }
 
 async function authorizeComment(
@@ -257,13 +265,51 @@ export async function listThreads(
 ): Promise<CommentThread[]> {
   const grant = await authorizeThreadAccess(db, viewer, collection, documentId, now);
   const rows = await cq.listCommentsForDocument(db, documentId, grant);
-  return assembleThreads(rows).filter(
+  const threads = assembleThreads(rows).filter(
     ({ root }) =>
       threadVisibleTo(root, viewer) &&
       (!filters.status || root.status === filters.status) &&
       (!filters.intent || root.intent === filters.intent) &&
-      (!filters.reviewerId || (root.author.kind === 'reviewer' && root.author.reviewerId === filters.reviewerId)),
+      (!filters.reviewerId || (root.author.kind === 'reviewer' && root.author.reviewerId === filters.reviewerId)) &&
+      (!filters.requested || cq.isAgentPending(root)),
   );
+  // After the data is gathered, so the agent's own response still shows
+  // `requested`. Best-effort, like re-anchoring: never fails the read.
+  await markSeenByAgent(
+    db,
+    viewer.principal,
+    documentId,
+    threads.filter(({ root }) => root.agent?.state === 'requested' && root.status === 'open').map(({ root }) => root.id),
+    grant,
+    now,
+  );
+  return threads;
+}
+
+/** Whether the request arrived with a bearer token (REST or MCP) — whoever owns
+ *  the token. `Principal.kind` is attribution only; `tokenId` is set by
+ *  `src/lib/api-auth.ts` for every token-authenticated principal. */
+function isTokenCaller(principal: Principal): boolean {
+  return principal.tokenId !== undefined;
+}
+
+/** A read made with an API token marks the `requested` roots it actually
+ *  returned as `seen` (D68). People reading never do. Best-effort: a failure is
+ *  logged and the read still succeeds. */
+async function markSeenByAgent(
+  db: Database,
+  principal: Principal,
+  documentId: string,
+  rootIds: readonly string[],
+  grant: Grant,
+  now: string,
+): Promise<void> {
+  if (!isTokenCaller(principal) || !rootIds.length) return;
+  try {
+    await cq.markRequestedSeen(db, rootIds, { principalId: principal.id, name: await displayName(db, principal) }, now, grant);
+  } catch (e) {
+    log.error({ documentId, principalId: principal.id, err: String(e) }, 'marking agent requests seen failed');
+  }
 }
 
 /** Everything the review panel renders for one viewer: the visible threads,
@@ -273,6 +319,9 @@ export interface ReviewPanelData {
   readonly threads: readonly CommentThread[];
   readonly blocks: readonly { readonly id: string; readonly field: string }[];
   readonly canModerate: boolean;
+  /** Whether the viewer may add comments and replies (principals need the
+   *  `comment` action; reviewers always may — their link is the grant). */
+  readonly canComment: boolean;
 }
 
 export async function reviewPanelData(
@@ -295,7 +344,10 @@ export async function reviewPanelData(
   const canModerate =
     viewer.kind === 'principal' &&
     (await canAuthorize(db, viewer.principal, 'update', { collection, documentId }, now));
-  return { threads, blocks, canModerate };
+  const canComment =
+    viewer.kind === 'reviewer' ||
+    (await canAuthorize(db, viewer.principal, 'comment', { collection, documentId }, now));
+  return { threads, blocks, canModerate, canComment };
 }
 
 // ---------------------------------------------------------------------------
@@ -310,6 +362,8 @@ export interface NewCommentInput {
   /** Principals only; defaults to 'internal'. Ignored for reviewers, whose
    *  visibility comes from their link's mode. */
   readonly visibility?: string;
+  /** Principals only: start the thread already asking an agent (D68). */
+  readonly askAgent?: boolean;
 }
 
 /** Parse an untrusted anchor proposal (a JSON body, form signals) into an
@@ -375,9 +429,45 @@ async function authorFor(viewer: CommentViewer, db: Database): Promise<cq.NewCom
   if (viewer.kind === 'reviewer') {
     return { kind: 'reviewer', reviewerId: viewer.reviewer.id, name: viewer.reviewer.name };
   }
-  const p = await getPrincipal(db, viewer.principal.id);
-  return { kind: 'principal', principalId: viewer.principal.id, name: p?.name ?? viewer.principal.id };
+  return { kind: 'principal', principalId: viewer.principal.id, name: await displayName(db, viewer.principal) };
 }
+
+/** A principal's display name (a snapshot taken onto comments), or its id. */
+async function displayName(db: Database, principal: Principal): Promise<string> {
+  return (await getPrincipal(db, principal.id))?.name ?? principal.id;
+}
+
+/** Who may ask an agent (D68): a signed-in person (`kind: 'user'`) who may
+ *  `update` the document — never a review-link reviewer, a caller using an API
+ *  token, or the system principal. */
+async function authorizeAskAgent(
+  db: Database,
+  principal: Principal,
+  collection: string,
+  documentId: string,
+  now: string,
+): Promise<Grant> {
+  assertAccountHolder(principal, 'ask an agent to handle a comment thread');
+  if (principal.kind !== 'user' || isTokenCaller(principal)) {
+    throw new ForbiddenError(
+      'Asking an agent is done by a signed-in person in the review view, not with an API token.',
+    );
+  }
+  return authorize(db, principal, 'update', { collection, documentId }, now);
+}
+
+const agentRequestedEvent = (
+  collection: string,
+  documentId: string,
+  principal: Principal,
+  now: string,
+): EventInput => ({
+  type: 'comment.agent_requested',
+  collection,
+  resource: documentId,
+  principalId: principal.id,
+  at: now,
+});
 
 /** Start a thread. The anchor is resolved against the document's CURRENT
  *  text; a quote the server can't find (e.g. script-generated) downgrades to
@@ -394,6 +484,7 @@ export async function createThread(
   const intent = cleanIntent(input.intent);
   const visibility = viewer.kind === 'principal' ? cleanVisibility(input.visibility) : null;
   const grant = await authorizeComment(db, viewer, collection, documentId, now);
+  if (input.askAgent) await authorizeAskAgent(db, viewer.principal, collection, documentId, now);
   const def = await loadDef(db, collection);
   const doc = await dq.getDocument(db, collection, documentId, grant);
   if (!doc) throw new NotFoundError('Document');
@@ -412,6 +503,12 @@ export async function createThread(
       intent,
       now,
       event: { type: 'comment.created', collection, resource: documentId, principalId: viewer.principal.id, at: now },
+      ...(input.askAgent
+        ? {
+            agentRequest: { requestedBy: viewer.principal.id, at: now },
+            agentEvent: agentRequestedEvent(collection, documentId, viewer.principal, now),
+          }
+        : {}),
     },
     grant,
   );
@@ -459,6 +556,10 @@ export async function replyToThread(
       intent: null,
       now,
       event: { type: 'comment.created', collection, resource: documentId, principalId: viewer.principal.id, at: now },
+      // Same batch as the reply: an API-token reply answers a pending request.
+      ...(isTokenCaller(viewer.principal) && cq.isAgentPending(root)
+        ? { agentAnswered: { principalId: viewer.principal.id, name: await displayName(db, viewer.principal) } }
+        : {}),
     },
     grant,
   );
@@ -468,9 +569,9 @@ export async function replyToThread(
 /** A review link's `comment` would pass `authorize()` for the anonymous link
  *  principal, so principal-only operations refuse it explicitly rather than
  *  relying on callers to pass the right kind of viewer. */
-function assertAccountHolder(principal: Principal): void {
+function assertAccountHolder(principal: Principal, what: string): void {
   if (principal.linkId || principal.id === 'anonymous') {
-    throw new ForbiddenError('Only people with an account can resolve comment threads.');
+    throw new ForbiddenError(`Only people with an account can ${what}.`);
   }
 }
 
@@ -486,7 +587,7 @@ export async function setThreadResolved(
   resolved: boolean,
   now: string,
 ): Promise<cq.CommentRecord> {
-  assertAccountHolder(principal);
+  assertAccountHolder(principal, 'resolve comment threads');
   const viewer: CommentViewer = { kind: 'principal', principal };
   const grant = await authorizeThreadAccess(db, viewer, collection, documentId, now);
   const root = await visibleRoot(db, viewer, documentId, threadId, grant);
@@ -505,6 +606,42 @@ export async function setThreadResolved(
     resolved ? { status: 'resolved', by: principal.id, revision: doc.revision, at: now } : { status: 'open' },
     event,
     grant,
+    // Settled in the same batch as the status change: an API-token resolve
+    // answers a pending request, a person's resolve clears it (D68).
+    resolved && (root.agent?.state === 'requested' || root.agent?.state === 'seen')
+      ? {
+          answeredBy: isTokenCaller(principal)
+            ? { principalId: principal.id, name: await displayName(db, principal) }
+            : null,
+        }
+      : undefined,
+  );
+  return (await cq.getComment(db, root.id, grant))!;
+}
+
+/** Ask an agent to handle a thread, or cancel the ask (D68). Asking sets
+ *  `requested` (also from `seen`/`answered`) and emits `comment.agent_requested`
+ *  so a polling agent learns of it; cancelling clears the agent state. */
+export async function requestAgent(
+  db: Database,
+  principal: Principal,
+  collection: string,
+  documentId: string,
+  threadId: string,
+  on: boolean,
+  now: string,
+): Promise<cq.CommentRecord> {
+  const grant = await authorizeAskAgent(db, principal, collection, documentId, now);
+  const root = await visibleRoot(db, { kind: 'principal', principal }, documentId, threadId, grant);
+  if (root.status === 'resolved') {
+    throw new ConflictError('This thread is resolved. Reopen it before asking an agent.');
+  }
+  await cq.setAgentRequest(
+    db,
+    root.id,
+    on ? { requestedBy: principal.id, at: now } : null,
+    on ? agentRequestedEvent(collection, documentId, principal, now) : null,
+    grant,
   );
   return (await cq.getComment(db, root.id, grant))!;
 }
@@ -521,7 +658,7 @@ export async function assertResolvable(
   threadIds: readonly string[],
   now: string,
 ): Promise<void> {
-  assertAccountHolder(principal);
+  assertAccountHolder(principal, 'resolve comment threads');
   const viewer: CommentViewer = { kind: 'principal', principal };
   const grant = await authorizeThreadAccess(db, viewer, collection, documentId, now);
   for (const id of threadIds) await visibleRoot(db, viewer, documentId, id, grant);
@@ -568,7 +705,7 @@ export async function renderReview(
   const threads = assembleThreads(await cq.listCommentsForDocument(db, documentId, grant)).sort(
     (a, b) => rank(a) - rank(b),
   );
-  return buildReviewBrief(
+  const brief = buildReviewBrief(
     {
       title: titleOf(def, doc),
       documentId,
@@ -579,6 +716,17 @@ export async function renderReview(
     },
     opts.budget,
   );
+  // Only the asked threads the budgeted brief actually shows count as seen.
+  const shown = new Set(brief.shown);
+  await markSeenByAgent(
+    db,
+    principal,
+    documentId,
+    threads.filter(({ root }) => root.agent?.state === 'requested' && root.status === 'open' && shown.has(root.id)).map(({ root }) => root.id),
+    grant,
+    now,
+  );
+  return brief.text;
 }
 
 /** Delete a comment (a root takes its replies with it). Authors may delete their

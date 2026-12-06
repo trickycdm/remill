@@ -22,6 +22,8 @@ export const SHELL_MESSAGE = 'rm-shell';
 const MAX_PROPOSED_QUOTE = 4000;
 const MAX_ID = 200;
 const MAX_BLOCK_ID = 2000;
+/** Most painted threads a `positions` message may report. */
+const MAX_POSITIONS = 500;
 
 /** A viewport rectangle, in the SENDER's coordinates. */
 export interface FrameRect {
@@ -51,7 +53,20 @@ export type FrameMessage =
       readonly selection: FrameSelection | null;
     }
   /** The reader clicked a highlighted passage or commented block. */
-  | { readonly rm: typeof FRAME_MESSAGE; readonly type: 'focus'; readonly id: string };
+  | { readonly rm: typeof FRAME_MESSAGE; readonly type: 'focus'; readonly id: string }
+  /** Where each painted thread's passage is, in the FRAME's viewport. The shell
+   *  only uses it to place cards, clamped inside the review column. */
+  | {
+      readonly rm: typeof FRAME_MESSAGE;
+      readonly type: 'positions';
+      readonly positions: readonly FramePosition[];
+    };
+
+export interface FramePosition {
+  readonly id: string;
+  readonly top: number;
+  readonly bottom: number;
+}
 
 /** One open thread's anchor — everything the bridge needs to paint it. */
 export type PaintThread =
@@ -119,6 +134,17 @@ export function parseFrameMessage(data: unknown): FrameMessage | null {
       return isText(data.id, MAX_ID) && data.id.length > 0
         ? { rm: FRAME_MESSAGE, type: 'focus', id: data.id }
         : null;
+    case 'positions': {
+      const list = data.positions;
+      if (!Array.isArray(list) || list.length > MAX_POSITIONS) return null;
+      const positions: FramePosition[] = [];
+      for (const p of list as unknown[]) {
+        if (!isRecord(p) || !isText(p.id, MAX_ID) || p.id.length === 0) return null;
+        if (!isCoord(p.top) || !isCoord(p.bottom)) return null;
+        positions.push({ id: p.id, top: p.top, bottom: p.bottom });
+      }
+      return { rm: FRAME_MESSAGE, type: 'positions', positions };
+    }
     default:
       return null;
   }

@@ -946,11 +946,15 @@ export async function buildToolsForPrincipal(
     {
       name: 'list_comments',
       description:
-        'Review threads on a document as JSON — roots with replies, each with its author, time, body, intent, anchor and status. For a readable brief use get_document with render=review.',
+        'Review threads on a document as JSON — roots with replies, each with its author, time, body, intent, anchor and status. For a readable brief use get_document with render=review. Reading marks threads people asked you to handle as seen.',
       properties: {
         id: ID_ARG,
         status: { type: 'string', enum: ['open', 'resolved'] },
         intent: { type: 'string', enum: [...comments.COMMENT_INTENTS] },
+        requested: {
+          type: 'boolean',
+          description: 'only threads asked of an agent that are still open and unanswered',
+        },
       },
       required: ['id'],
       action: 'comment',
@@ -967,6 +971,7 @@ export async function buildToolsForPrincipal(
             intent: (comments.COMMENT_INTENTS as readonly unknown[]).includes(args.intent)
               ? (args.intent as comments.CommentIntent)
               : undefined,
+            requested: args.requested === true ? true : undefined,
           },
           now(),
         ),

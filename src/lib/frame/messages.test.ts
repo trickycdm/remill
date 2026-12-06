@@ -90,3 +90,48 @@ describe('parseFrameMessage (D60) — everything from the frame is untrusted', (
     }
   });
 });
+
+describe('parseFrameMessage — positions', () => {
+  const pos = (id: string, top = 10, bottom = 30) => ({ id, top, bottom });
+
+  it('accepts a list and rebuilds it', () => {
+    const sent = { positions: [{ ...pos('cmt_1'), evil: 1 }, pos('cmt_2', -40, -20)] };
+    const parsed = parseFrameMessage(msg({ type: 'positions', ...sent }));
+    expect(parsed).toEqual({
+      rm: FRAME_MESSAGE,
+      type: 'positions',
+      positions: [pos('cmt_1'), pos('cmt_2', -40, -20)],
+    });
+    expect(parsed).not.toBe(sent);
+    expect(parseFrameMessage(msg({ type: 'positions', positions: [] }))).toEqual({
+      rm: FRAME_MESSAGE,
+      type: 'positions',
+      positions: [],
+    });
+  });
+
+  it('rejects more than 500 entries', () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => pos(`c${i}`));
+    expect(parseFrameMessage(msg({ type: 'positions', positions: many(500) }))).not.toBeNull();
+    expect(parseFrameMessage(msg({ type: 'positions', positions: many(501) }))).toBeNull();
+  });
+
+  it('rejects non-finite or huge coordinates', () => {
+    for (const bad of [NaN, Infinity, -Infinity, 1e7, -1e9, '10', null]) {
+      expect(parseFrameMessage(msg({ type: 'positions', positions: [pos('a', bad as number)] }))).toBeNull();
+      expect(parseFrameMessage(msg({ type: 'positions', positions: [pos('a', 1, bad as number)] }))).toBeNull();
+    }
+  });
+
+  it('rejects empty, over-long or non-string ids', () => {
+    for (const id of ['', 'x'.repeat(201), 5, null]) {
+      expect(parseFrameMessage(msg({ type: 'positions', positions: [pos(id as string)] }))).toBeNull();
+    }
+  });
+
+  it('rejects a non-array or a malformed entry', () => {
+    for (const bad of [undefined, null, 'x', {}, 3, [null], ['a'], [{ id: 'a' }]]) {
+      expect(parseFrameMessage(msg({ type: 'positions', positions: bad }))).toBeNull();
+    }
+  });
+});
