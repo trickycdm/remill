@@ -415,6 +415,8 @@ export function ReviewPanel({ base, viewer, threads, blocks, flash }: ReviewPane
   const open = threads.filter((t) => t.root.status !== 'resolved');
   const resolved = threads.filter((t) => t.root.status === 'resolved');
   const readOnly = viewer.kind === 'principal' && !viewer.canComment;
+  // Someone who can start a comment (a composer, or a name form first) is told how.
+  const canStart = !readOnly;
   return (
     <aside
       id={REVIEW_PANEL_ID}
@@ -434,7 +436,8 @@ export function ReviewPanel({ base, viewer, threads, blocks, flash }: ReviewPane
         data-rm-jump
         class="fixed right-4 bottom-4 z-40 rounded-full bg-accent px-4 py-2 text-sm font-medium text-accent-fg shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden"
       >
-        Comments ({open.length})
+        <span data-rm-jump-label>Comments</span> <span data-rm-jump-count>({open.length})</span>
+        <span data-rm-jump-all>View all</span>
       </a>
       <header class="flex flex-col gap-2" data-rm-header>
         <div class="flex items-center justify-between gap-2" data-rm-sheet-bar>
@@ -483,7 +486,8 @@ export function ReviewPanel({ base, viewer, threads, blocks, flash }: ReviewPane
           open.map((t) => <ThreadCard base={base} thread={t} viewer={viewer} />)
         ) : (
           <p class="text-sm text-ink-muted" data-rm-empty>
-            No open comments yet.
+            {resolved.length ? 'No open comments.' : 'No comments yet.'}
+            {canStart ? ' Select text in the page to comment on it.' : ''}
           </p>
         )}
       </section>

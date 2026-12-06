@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { loginAsAdmin } from './helpers/auth';
 
@@ -137,7 +137,7 @@ test.describe.serial('Built-in Pages — inline document, comments, private by d
     await page.waitForURL(`**${viewPath}?review=1`);
     // Wide screens: the cards sit in the margin; the pill is the way into the list.
     await expect(panel(page)).toBeAttached();
-    await expect(panel(page).getByRole('button', { name: /^Comments \(0\)$/ })).toBeVisible();
+    await expect(panel(page).getByRole('button', { name: /^Comments \(0\)/ })).toBeVisible();
 
     // Select text, press the floating button, comment in the composer it opens.
     await select(page, 'grew 12%');
@@ -182,5 +182,138 @@ test.describe.serial('Built-in Pages — inline document, comments, private by d
     const axe = await new AxeBuilder({ page: visitor }).withTags(WCAG).exclude('.rm-page').analyze();
     expect(axe.violations, `axe on public viewer: ${axe.violations.map((v) => v.id).join(',')}`).toEqual([]);
     await context.close();
+  });
+});
+
+// The review rail of the inline viewer (D67): the page makes room with padding
+// on its own main, the shell bar keeps the full width, and the panel is a rail
+// under the bar. Its own page and login bucket (SEC-2: one login here).
+test.describe.serial('Inline viewer — the review rail', () => {
+  const LONG = `<!doctype html><html lang="en"><head><title>Rail</title></head><body style="margin:0;padding:24px;background:#f6f4ef">
+${Array.from({ length: 24 }, (_, i) => `<p>Paragraph ${i + 1}. ${'The rail keeps its own place. '.repeat(8)}</p>`).join('\n')}
+<p>Closing line: the last word on this page.</p>
+${Array.from({ length: 12 }, () => `<p>${'More text below. '.repeat(10)}</p>`).join('\n')}
+</body></html>`;
+  let ctx: BrowserContext;
+  let page: Page;
+  let viewPath = '';
+
+  test.beforeAll(async ({ browser }) => {
+    ctx = await browser.newContext({
+      reducedMotion: 'reduce',
+      viewport: { width: 1260, height: 670 },
+      extraHTTPHeaders: { 'CF-Connecting-IP': '203.0.113.117' },
+    });
+    page = await ctx.newPage();
+    await loginAsAdmin(page);
+    await page.goto('/admin/c/pages/new');
+    await page.getByLabel(/^Title/).fill(`Rail ${RUN}`);
+    await page.getByLabel(/^HTML/).fill(LONG);
+    await page.getByRole('button', { name: /Create /i }).click();
+    await page.waitForURL(/\/admin\/c\/pages\/doc_/);
+    viewPath = `${new URL(page.url()).pathname}/view?review=1`;
+    await page.goto(viewPath);
+    await expect(page.locator('[data-rm-jump]')).toBeAttached();
+  });
+  test.afterAll(async () => {
+    await ctx.close();
+  });
+
+  const rail = () => page.getByRole('complementary', { name: 'Review comments' });
+  const overflow = () =>
+    page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  /** Scroll so `text` sits on the last line of the window, then select it. */
+  async function selectAtBottom(text: string): Promise<void> {
+    await page.evaluate((needle) => {
+      const walker = document.createTreeWalker(document.querySelector('.rm-page')!, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const i = (n as Text).data.indexOf(needle);
+        if (i < 0) continue;
+        const r = document.createRange();
+        r.setStart(n, i);
+        r.setEnd(n, i + needle.length);
+        window.scrollBy(0, r.getBoundingClientRect().bottom - (window.innerHeight - 6));
+        const sel = window.getSelection()!;
+        sel.removeAllRanges();
+        sel.addRange(r);
+        return;
+      }
+      throw new Error(`text not found: ${needle}`);
+    }, text);
+  }
+
+  test('the bar spans the full width and the rail is clean from the bar to the bottom', async () => {
+    const bar = (await page.locator('[data-rm-shell-bar]').boundingBox())!;
+    expect(Math.round(bar.x + bar.width)).toBe(1260);
+    const box = (await rail().boundingBox())!;
+    expect(Math.round(box.x)).toBe(1260 - 320);
+    expect(Math.round(box.width)).toBe(320);
+    expect(Math.round(box.y)).toBe(Math.round(bar.y + bar.height));
+    // Reaches the bottom of the window, and the page is not wider than it.
+    expect(Math.round(box.y + box.height)).toBeGreaterThanOrEqual(670);
+    expect(await overflow()).toBeLessThanOrEqual(0);
+    for (const [width, height] of [[1024, 768], [1680, 900]] as const) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(overflow).toBeLessThanOrEqual(0);
+      expect(Math.round((await page.locator('[data-rm-shell-bar]').boundingBox())!.width)).toBe(width);
+    }
+    await page.setViewportSize({ width: 1260, height: 670 });
+  });
+
+  test('the header row reads "Comments (n)" and "View all"; the empty hint shows only while nothing is open', async () => {
+    const jump = rail().getByRole('button', { name: /^Comments \(0\)/ });
+    await expect(jump).toContainText('View all');
+    const hint = rail().locator('[data-rm-empty]');
+    await expect(hint).toBeVisible();
+    await expect(hint).toContainText('Select text in the page to comment on it.');
+  });
+
+  test('a composer opened on the last line of the window is inside it', async () => {
+    await selectAtBottom('the last word');
+    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    const composer = rail().locator('[data-rm-composer][data-rm-open]');
+    await expect(composer).toBeVisible();
+    // No hint beside an open composer.
+    await expect(rail().locator('[data-rm-empty]')).toBeHidden();
+    const submit = composer.getByRole('button', { name: 'Add comment' });
+    await expect.poll(async () => {
+      const b = (await submit.boundingBox())!;
+      return b.y + b.height;
+    }).toBeLessThanOrEqual(670);
+    await composer.getByRole('textbox', { name: /^Comment/ }).fill('Is this really the last word?');
+    await submit.click();
+    await expect(rail().getByRole('status')).toHaveText('Comment added.');
+    // A thread exists: the hint is gone.
+    await expect(rail().locator('[data-rm-thread]')).toHaveCount(1);
+    await expect(rail().locator('[data-rm-empty]')).toHaveCount(0);
+  });
+
+  test('a card opened on the last line of the window is inside it', async () => {
+    await selectAtBottom('the last word');
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+    const card = rail().locator('article', { hasText: 'Is this really the last word?' });
+    await card.locator('[data-rm-summary]').click();
+    await expect(card).toHaveAttribute('data-rm-open', '');
+    await expect.poll(async () => {
+      const b = (await card.boundingBox())!;
+      return b.y + b.height;
+    }).toBeLessThanOrEqual(670);
+    // And it still sits below the shell bar's bottom edge.
+    const bar = (await page.locator('[data-rm-shell-bar]').boundingBox())!;
+    expect((await card.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  });
+
+  test('the full list sits under the shell bar, in light and dark', async () => {
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+      await rail().getByRole('button', { name: /^Comments \(\d+\)/ }).click();
+      await expect(rail().getByRole('heading', { name: /^Review/ })).toBeVisible();
+      const bar = (await page.locator('[data-rm-shell-bar]').boundingBox())!;
+      const box = (await rail().boundingBox())!;
+      expect(Math.round(box.y)).toBeGreaterThanOrEqual(Math.round(bar.y + bar.height));
+      expect(await overflow()).toBeLessThanOrEqual(0);
+      await rail().getByRole('button', { name: 'Close comments' }).click();
+    }
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   });
 });

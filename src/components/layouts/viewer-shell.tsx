@@ -72,6 +72,7 @@ export function ViewerShell({
       </a>
       {/* Wraps below `sm`: title on the first row, actions on the second. */}
       <header
+        data-rm-shell-bar={inline ? '' : undefined}
         class={cx(
           'flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 py-1.5',
           // Inline: the document scrolls as the page, so the bar sticks.

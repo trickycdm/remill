@@ -54,7 +54,7 @@ async function reviewerPage(browser: Browser, url: string): Promise<Page> {
 const panel = (page: Page) => page.getByRole('complementary', { name: 'Review comments' });
 
 /** The pill that opens (and closes) the full list of comments — "All comments". */
-const pill = (page: Page) => panel(page).getByRole('button', { name: /^Comments \(\d+\)$/ });
+const pill = (page: Page) => panel(page).getByRole('button', { name: /^Comments \(\d+\)/ });
 
 async function showAllComments(page: Page): Promise<void> {
   await pill(page).click();
@@ -358,8 +358,18 @@ test.describe.serial('Document review — comments beside the text (D67)', () =>
     await expect.poll(() => passageTop(owner)).not.toBeNull();
     const level = async () => Math.abs(((await card.boundingBox())?.y ?? 1e9) - ((await passageTop(owner)) ?? -1e9));
     await expect.poll(level).toBeLessThanOrEqual(6);
+    // Opened, the card stays level with its passage — unless that would run it
+    // off the bottom of the window, when it is shifted UP to fit (inline-pages
+    // covers the details).
     await openThread(owner, 'Is this the right target?');
-    await expect.poll(level).toBeLessThanOrEqual(6);
+    await expect
+      .poll(async () => {
+        const box = (await card.boundingBox())!;
+        const top = (await passageTop(owner)) ?? 0;
+        const fits = box.y + box.height <= 900;
+        return fits && box.y <= top + 6 && (box.y >= top - 6 || box.y + box.height >= 900 - 20);
+      })
+      .toBe(true);
   });
 
   test('no horizontal scrollbar at 1024px, in the margin layout or the full list', async () => {
