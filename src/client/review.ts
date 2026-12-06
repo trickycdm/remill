@@ -21,6 +21,11 @@
  *      card level with its passage (src/lib/review-layout.ts resolves overlaps),
  *      compact until opened; the floating "Comment" button opens the composer at
  *      the selection. Layout state lives on <body> and in island variables —
+ *   5. The sheet layout (D67). Below 1024px the island sets `rm-review-sheet`:
+ *      the document is all the reader sees, with a small marker at the right of
+ *      each commented line; markers, highlighted passages, the pill and the
+ *      floating "Comment" button open the panel as a bottom sheet.
+ *      Layout state lives on <body> and in island variables —
  *      every review response morphs the whole panel, which wipes attributes and
  *      inline styles the island set on it, so they are re-applied after each morph.
  *
@@ -37,7 +42,7 @@
  */
 
 import { SKIPPED_TAGS } from '../lib/anchor/text';
-import { stackCards, type StackItem } from '../lib/review-layout';
+import { stackCards, groupByProximity, type StackItem } from '../lib/review-layout';
 import { locateQuote } from '../lib/anchor/anchor';
 import { SHELL_MESSAGE, parseFrameMessage, type PaintThread, type ShellMessage } from '../lib/frame/messages';
 import {
@@ -310,6 +315,9 @@ function mount(panelId: string): void {
   // The layout is chosen by classes on <body> (see the file header). Framed
   // pages keep the docked column the viewer lays out itself.
   const isMargin = () => body.classList.contains('rm-review-margin');
+  const isSheet = () => body.classList.contains('rm-review-sheet');
+  /** Either island layout is on (not framed, not without JavaScript). */
+  const isActive = () => isMargin() || isSheet();
   const isList = () => body.classList.contains('rm-review-list');
   /** The margin column is showing: cards sit beside their passages. */
   const inMargin = () => isMargin() && !isList();
@@ -321,6 +329,12 @@ function mount(panelId: string): void {
   let composerTop: number | null = null;
   let pending: Selected | null = null;
   let composerOpener: Element | null = null;
+  /** What opened the sheet; focus goes back to it when the sheet closes. */
+  let listOpener: Element | null = null;
+  /** What the open sheet shows: one group of threads, the composer, or all. */
+  let sheetMode: 'all' | 'focus' | 'compose' = 'all';
+  let focusIds: string[] = [];
+  let focusResolved = false;
 
   // ── Open state, layout ──────────────────────────────────────────────────
   /** Mark the open card / composer and each summary's `aria-expanded`. */
@@ -338,6 +352,103 @@ function mount(panelId: string): void {
       composer.toggleAttribute('data-rm-open', open);
       composer.toggleAttribute('data-rm-from-selection', open);
     }
+    applySheetMode();
+  }
+
+  /** Reflect the sheet's mode on <body> (survives morphs) and on the focused
+   *  cards (wiped by morphs, so re-applied after each). */
+  function applySheetMode(): void {
+    const sheet = isSheet() && isList();
+    // A focused thread that is gone (deleted, or resolved from an open one)
+    // sends the sheet back to everything.
+    if (sheet && sheetMode === 'focus') {
+      const alive = focusIds.filter((id) => {
+        const c = cardEl(id);
+        return !!c && (focusResolved || c.matches('[data-rm-status=open]'));
+      });
+      if (alive.length) focusIds = alive;
+      else sheetMode = 'all';
+    }
+    body.classList.toggle('rm-review-focus', sheet && sheetMode === 'focus');
+    body.classList.toggle('rm-review-compose', sheet && sheetMode === 'compose');
+    for (const card of panel()?.querySelectorAll<HTMLElement>('[data-rm-thread]') ?? []) {
+      card.toggleAttribute(
+        'data-rm-focus',
+        sheet && sheetMode === 'focus' && focusIds.includes(card.getAttribute('data-rm-thread')!),
+      );
+    }
+  }
+
+  /** Open the sheet showing `mode`; when it is already open, switch it. */
+  function showSheet(mode: 'all' | 'focus' | 'compose', ids: string[] = [], opener?: Element | null): void {
+    sheetMode = mode;
+    focusIds = ids;
+    focusResolved = ids.some((id) => cardEl(id)?.matches('[data-rm-status=resolved]'));
+    if (isList()) applyOpenState();
+    else setList(true, false, opener);
+  }
+
+  // ── Sheet layout: markers ────────────────────────────────────────────────
+  /** The island's own layer — never inside the author's content. */
+  function markerLayer(main: HTMLElement | null): HTMLElement | null {
+    if (!main) return null;
+    let layer = main.querySelector<HTMLElement>(':scope > [data-rm-markers]');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.setAttribute('data-rm-markers', '');
+      main.append(layer);
+    }
+    return layer;
+  }
+  function removeMarkers(): void {
+    document.querySelector('[data-rm-markers]')?.remove();
+  }
+  /** One round button per group of commented lines (within 24px), at the
+   *  group's first top. Buttons are reused by key so focus survives a re-layout. */
+  function renderMarkers(main: HTMLElement | null): void {
+    const layer = markerLayer(main);
+    if (!layer || !main) return;
+    const rects = doc.rects();
+    const open = new Set(
+      [...(panel()?.querySelectorAll('[data-rm-thread][data-rm-status=open]') ?? [])].map(
+        (c) => c.getAttribute('data-rm-thread')!,
+      ),
+    );
+    const items = [...rects].filter(([id]) => open.has(id)).map(([id, r]) => ({ id, top: r.top }));
+    const mainRect = main.getBoundingClientRect();
+    const gutter = document.documentElement.clientWidth - mainRect.right;
+    // A round marker centred in the gutter beside the text column; with no
+    // gutter (a full-bleed page) a slim tab flush with the viewport's edge —
+    // either way entirely off the text.
+    const tab = gutter < 22;
+    const left = tab ? mainRect.width + gutter - 8 : mainRect.width + (gutter - 20) / 2;
+    const tops = new Map(items.map((i) => [i.id, i.top]));
+    const existing = new Map(
+      [...layer.querySelectorAll<HTMLButtonElement>('.rm-review-marker')].map((b) => [
+        b.getAttribute('data-rm-marker-threads') ?? '',
+        b,
+      ]),
+    );
+    const keep = new Set<string>();
+    for (const ids of groupByProximity(items, 24)) {
+      const key = ids.join(' ');
+      keep.add(key);
+      let btn = existing.get(key);
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'rm-review-marker';
+        btn.setAttribute('data-rm-marker-threads', key);
+        btn.setAttribute('aria-label', ids.length === 1 ? '1 comment on this passage' : `${ids.length} comments on this passage`);
+        layer.append(btn);
+      }
+      btn.toggleAttribute('data-rm-tab', tab);
+      const text = !tab && ids.length > 1 ? String(ids.length) : '';
+      if (btn.textContent !== text) btn.textContent = text;
+      btn.style.top = `${Math.round((tops.get(ids[0]!) ?? 0) - mainRect.top + (tab ? 0 : 2))}px`;
+      btn.style.left = `${Math.round(left)}px`;
+    }
+    for (const [key, btn] of existing) if (!keep.has(key)) btn.remove();
   }
 
   /** Place every open card (and the opened composer) level with its passage. */
@@ -347,6 +458,8 @@ function mount(panelId: string): void {
     if (!p) return;
     const cards = [...p.querySelectorAll<HTMLElement>('[data-rm-thread][data-rm-status=open]')];
     const composer = composerEl();
+    if (isSheet()) renderMarkers(main);
+    else removeMarkers();
     if (!inMargin()) {
       for (const el of [...cards, composer]) if (el) el.style.top = '';
       if (main) main.style.minHeight = '';
@@ -417,7 +530,7 @@ function mount(panelId: string): void {
   function syncPill(): void {
     const pill = panel()?.querySelector<HTMLElement>('[data-rm-jump]');
     if (!pill) return;
-    if (isMargin()) {
+    if (isActive()) {
       pill.setAttribute('role', 'button');
       pill.setAttribute('aria-expanded', String(isList()));
     } else {
@@ -426,30 +539,47 @@ function mount(panelId: string): void {
     }
   }
 
-  function setList(open: boolean, moveFocus = true): void {
-    if (!isMargin() || isList() === open) return;
+  function setList(open: boolean, moveFocus = true, opener?: Element | null): void {
+    if (!isActive() || isList() === open) return;
+    if (open && isSheet()) {
+      const a = opener ?? document.activeElement;
+      listOpener = a && a !== body ? a : null;
+    }
+    if (!open) {
+      sheetMode = 'all';
+      focusIds = [];
+      // A stale "Comment added." must not greet the next opening.
+      for (const f of panel()?.querySelectorAll<HTMLElement>('[data-rm-flash][role=status]') ?? []) f.hidden = true;
+    }
     body.classList.toggle('rm-review-list', open);
     syncPill();
     applyOpenState();
     layout();
     if (!moveFocus) return;
-    if (open) panel()?.focus();
+    if (open) return panel()?.focus();
+    const back = isSheet() ? listOpener : null;
+    listOpener = null;
+    if (back instanceof HTMLElement && back.isConnected && back.getClientRects().length) back.focus();
     else panel()?.querySelector<HTMLElement>('[data-rm-jump]')?.focus();
   }
 
   let hadNameForm = false;
-  /** Enter or leave the margin layout (follows the viewport's width). */
-  function setMargin(on: boolean): void {
-    body.classList.toggle('rm-review-margin', on);
-    if (on) {
-      hadNameForm = !!panel()?.querySelector('[data-rm-name-form]');
-      // A reader who has not named themselves yet starts in the full list,
-      // where the name form is.
-      if (hadNameForm) body.classList.add('rm-review-list');
-    } else {
-      body.classList.remove('rm-review-list');
-      if (activeId === 'composer') activeId = null;
-    }
+  /** Choose the layout for the viewport's width: the margin column on wide
+   *  screens, the marker + bottom-sheet layout below. Crossing the breakpoint
+   *  starts over: nothing open, no list. */
+  function setLayout(mode: 'margin' | 'sheet'): void {
+    body.classList.toggle('rm-review-margin', mode === 'margin');
+    body.classList.toggle('rm-review-sheet', mode === 'sheet');
+    body.classList.remove('rm-review-list');
+    activeId = null;
+    composerTop = null;
+    listOpener = null;
+    sheetMode = 'all';
+    focusIds = [];
+    hadNameForm = !!panel()?.querySelector('[data-rm-name-form]');
+    // A wide reader who has not named themselves yet starts in the full list,
+    // where the name form is; on a phone the sheet stays closed until asked for.
+    if (mode === 'margin' && hadNameForm) body.classList.add('rm-review-list');
     syncPill();
     applyOpenState();
     layout();
@@ -552,7 +682,9 @@ function mount(panelId: string): void {
     }
     // A reader who has not named themselves has no composer: show the list,
     // where the name form is.
-    if (inMargin()) setList(true, false);
+    if (isSheet()) showSheet('compose');
+    else if (inMargin()) setList(true, false);
+    if (pending) fillComposer(pending);
     const form = composerEl();
     const target = form?.querySelector<HTMLTextAreaElement>('textarea[name=body]') ??
       panel()?.querySelector<HTMLInputElement>('input[name=name]');
@@ -567,9 +699,20 @@ function mount(panelId: string): void {
   // ── Highlights + navigation ─────────────────────────────────────────────
   /** Open a thread: in the margin column, level with its passage; otherwise
    *  (resolved thread, list layout, narrow, framed) scroll to it. */
-  function openCard(id: string): void {
+  function openCard(id: string, opener?: Element | null, group: string[] = [id]): void {
     const card = cardEl(id);
     if (!card) return;
+    if (isSheet()) {
+      // Below 1024px a thread opens in the bottom sheet, showing only it (and
+      // the others on its line), scrolled to the top.
+      showSheet('focus', group, opener);
+      card.closest('details')?.setAttribute('open', '');
+      panel()!.scrollTop = 0;
+      card.scrollIntoView({ block: 'start' });
+      card.focus({ preventScroll: true });
+      doc.activate(id);
+      return;
+    }
     if (inMargin() && card.matches('[data-rm-status=open]')) {
       activeId = id;
       applyOpenState();
@@ -611,6 +754,20 @@ function mount(panelId: string): void {
   });
   document.addEventListener('click', (e) => {
     const target = e.target as Element | null;
+    const marker = target?.closest?.<HTMLElement>('.rm-review-marker');
+    if (marker) {
+      const ids = (marker.getAttribute('data-rm-marker-threads') ?? '').split(' ').filter(Boolean);
+      if (ids[0]) openCard(ids[0], marker, ids);
+      return;
+    }
+    if (target?.closest?.('[data-rm-show-all]')) {
+      sheetMode = 'all';
+      focusIds = [];
+      applyOpenState();
+      layout();
+      panel()!.scrollTop = 0;
+      return;
+    }
     const summary = target?.closest?.('[data-rm-summary]');
     if (summary) {
       const id = summary.closest('[data-rm-thread]')?.getAttribute('data-rm-thread');
@@ -619,7 +776,7 @@ function mount(panelId: string): void {
     }
     if (target?.closest?.('[data-rm-cancel]')) return closeComposer();
     const jump = target?.closest?.('[data-rm-jump]');
-    if (jump && isMargin()) {
+    if (jump && isActive()) {
       e.preventDefault();
       // The banner's "Go to comments" always opens; the pill toggles.
       return setList(jump.getAttribute('data-rm-jump') === 'open' ? true : !isList());
@@ -636,7 +793,7 @@ function mount(panelId: string): void {
     const target = e.target as Element | null;
     // Space on the pill (an anchor made a button): Enter already clicks it.
     const jump = target?.closest?.('[data-rm-jump]');
-    if (e.key === ' ' && isMargin() && jump) {
+    if (e.key === ' ' && isActive() && jump) {
       e.preventDefault();
       return setList(jump.getAttribute('data-rm-jump') === 'open' ? true : !isList());
     }
@@ -656,12 +813,12 @@ function mount(panelId: string): void {
         e.preventDefault();
         return closeCard(card);
       }
-    } else if (isMargin() && isList() && panel()?.contains(target)) {
+    } else if (isActive() && isList() && panel()?.contains(target)) {
       setList(false);
     }
   });
   // Passage → card.
-  doc.onPassageClick(openCard);
+  doc.onPassageClick((id) => openCard(id));
 
   // ── After every panel morph ─────────────────────────────────────────────
   // A posted comment consumes the reader's selection: once the panel comes
@@ -674,7 +831,7 @@ function mount(panelId: string): void {
     (e) => {
       const form = e.target as Element | null;
       if (form?.matches?.('[data-rm-composer]')) submitted = true;
-      refocus = inMargin() ? (form?.closest?.('[data-rm-thread]')?.getAttribute('data-rm-thread') ?? null) : null;
+      refocus = inMargin() || isSheet() ? (form?.closest?.('[data-rm-thread]')?.getAttribute('data-rm-thread') ?? null) : null;
     },
     true,
   );
@@ -682,12 +839,11 @@ function mount(panelId: string): void {
   let flashTimer = 0;
   const reflect = () => {
     const p = panel();
-    if (isMargin()) {
-      // The name form was replaced by the composer: the reader is named.
-      const hasNameForm = !!p?.querySelector('[data-rm-name-form]');
-      if (hadNameForm && !hasNameForm) setList(false, false);
-      hadNameForm = hasNameForm;
-    }
+    // The name form was replaced by the composer: the reader is named. The
+    // margin column then takes over; a sheet the reader opened stays open.
+    const hasNameForm = !!p?.querySelector('[data-rm-name-form]');
+    if (isMargin() && hadNameForm && !hasNameForm) setList(false, false);
+    hadNameForm = hasNameForm;
     // The open card must still be an OPEN thread (resolving moves it away).
     const stillOpen = activeId === 'composer'
       ? !!composerEl()
@@ -701,13 +857,13 @@ function mount(panelId: string): void {
     paint();
     if (refocus) {
       const card = cardEl(refocus);
-      if (card && refocus === activeId) card.focus({ preventScroll: true });
+      if (card && (refocus === activeId || isSheet())) card.focus({ preventScroll: true });
       refocus = null;
     }
     // The outcome toast clears itself; errors stay until the next response.
     window.clearTimeout(flashTimer);
     const flash = p?.querySelector<HTMLElement>('[data-rm-flash][role=status]');
-    if (flash && isMargin()) flashTimer = window.setTimeout(() => void (flash.hidden = true), 8000);
+    if (flash && isActive()) flashTimer = window.setTimeout(() => void (flash.hidden = true), 8000);
   };
   new MutationObserver((records) => {
     const inPanel = (n: Node) => {
@@ -725,6 +881,8 @@ function mount(panelId: string): void {
       }
       if (submitted) {
         submitted = false;
+        // Posted from the composer-only sheet: show everything, flash included.
+        if (isSheet() && sheetMode === 'compose') sheetMode = 'all';
         doc.clearSelection();
         pending = null;
         floating.classList.add('hidden');
@@ -736,8 +894,9 @@ function mount(panelId: string): void {
   // ── Start ───────────────────────────────────────────────────────────────
   if (!framed) {
     const wide = window.matchMedia('(min-width: 1024px)');
-    setMargin(wide.matches);
-    wide.addEventListener('change', (e) => setMargin(e.matches));
+    const modeOf = (matches: boolean) => (matches ? 'margin' : 'sheet');
+    setLayout(modeOf(wide.matches));
+    wide.addEventListener('change', (e) => setLayout(modeOf(e.matches)));
   }
   observeSizes();
   paint();

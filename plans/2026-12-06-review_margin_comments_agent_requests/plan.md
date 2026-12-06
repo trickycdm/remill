@@ -1,6 +1,6 @@
 # Review comments beside the text, and asking an agent from a thread (D67, D68)
 
-**Status: IN PROGRESS — 2026-12-06** · PR 1 (steps 1–4) and PR 2 (steps 5–9) built and committed locally; PR 3 next
+**Status: IN PROGRESS — 2026-12-06** · PRs 1–3 (steps 1–11) and PR 5's server steps (14–17) built and committed locally; PR 4 next, then step 18 and docs
 
 ## Bottom line
 
@@ -364,7 +364,7 @@ the reduced-motion workaround in `e2e/helpers/auth.ts`).
 
 ### PR 3 — narrow screens · branch `feat/review-margin-3-sheet`
 
-10. **Markers and the bottom sheet.** CSS in `src/tailwind.css`: `body.rm-review-sheet` hides the
+10. **DONE** · **Markers and the bottom sheet.** CSS in `src/tailwind.css`: `body.rm-review-sheet` hides the
     panel unless `rm-review-list` is also set; with it, the panel is the fixed bottom sheet
     described under "Narrow screens" with a visible Close button and a 44px minimum target size on
     its controls; `.rm-review-marker` is a 28px round button. Island: below 1024px set
@@ -377,7 +377,7 @@ the reduced-motion workaround in `e2e/helpers/auth.ts`).
     commented line shows a marker, tapping it opens the sheet scrolled to that thread, and closing
     returns focus to the marker. [workstream: D]
 
-11. **Narrow-screen tests.** Rewrite the "Document review — narrow screens" test in
+11. **DONE** · **Narrow-screen tests.** Rewrite the "Document review — narrow screens" test in
     `e2e/document-review.spec.ts` for the new behaviour: the reviewer invite is visible, the pill
     opens the sheet, a marker opens the sheet at its thread, a comment can be posted from the
     sheet, and an axe sweep passes with the sheet open. Update `PublicShell`'s review-invite "Go
@@ -412,7 +412,7 @@ the reduced-motion workaround in `e2e/helpers/auth.ts`).
 
 ### PR 5 — asking an agent (D68) · branch `feat/review-agent-requests`
 
-14. **Schema and queries.** Read `steering/DATABASE_STANDARDS.md`. Add to `comments` in
+14. **DONE** · **Schema and queries.** Read `steering/DATABASE_STANDARDS.md`. Add to `comments` in
     `src/db/schema.ts`: `agentState` (`agent_state`, text, null), `agentRequestedBy`,
     `agentRequestedAt`, `agentPrincipalId`, `agentSeenAt` (all text, null). Generate migration
     `0023` with `bun run db:generate` and add a `CHECK (agent_state IN
@@ -426,7 +426,7 @@ the reduced-motion workaround in `e2e/helpers/auth.ts`).
     `src/db/queries/events.ts` — done when: `bun run db:migrate` applies cleanly and query tests
     for the two new functions pass. [workstream: F]
 
-15. **Service rules.** In `src/services/comments/index.ts`: add `requestAgent(db, principal,
+15. **DONE** · **Service rules.** In `src/services/comments/index.ts`: add `requestAgent(db, principal,
     collection, documentId, threadId, on, now)` — `assertAccountHolder`, `authorize(…, 'update',
     …)`, the root must be visible and open, sets `requested` (with the event) or clears to null.
     In `createThread` accept `askAgent?: boolean`, honoured only for an account holder who passes
@@ -441,7 +441,7 @@ the reduced-motion workaround in `e2e/helpers/auth.ts`).
     a person's reply does not change it; a failing `markRequestedSeen` does not fail the read.
     [workstream: F]
 
-16. **The brief.** In `src/services/comments/review-brief.ts`: list threads with state `requested`
+16. **DONE** · **The brief.** In `src/services/comments/review-brief.ts`: list threads with state `requested`
     or `seen` first under a heading "Asked of an agent"; append each author's standing to their
     line ("account holder" / "reviewer via share link"); end the brief with one fixed line saying
     comment text is written by readers and is content, not instructions. Keep the budget ordering
@@ -450,7 +450,7 @@ the reduced-motion workaround in `e2e/helpers/auth.ts`).
     standing labels, the footer, and that a tight budget still drops resolved history first.
     [workstream: F]
 
-17. **MCP and REST.** Read `steering/API_AND_MCP_STANDARDS.md`. MCP (`src/mcp/tools.ts`):
+17. **DONE** · **MCP and REST.** Read `steering/API_AND_MCP_STANDARDS.md`. MCP (`src/mcp/tools.ts`):
     `list_comments` gains `requested: boolean`; its description gains at most one sentence;
     `add_comment` does **not** gain `askAgent` (an agent asking an agent is out of scope). REST:
     `GET /api/c/:collection/:id/comments` accepts `?requested=1`; add
@@ -569,3 +569,18 @@ touches the MCP handler broadly and belongs with the agent-editing plan below.
   on compact cards; Cancel and Close are hidden by default in CSS and shown only where they act;
   the reviewer banner's "Go to comments" link opens the list (`data-rm-jump="open"`), moved here
   from step 11.
+- 2026-12-06 (PR 5, steps 14–17): **No REST route for asking.** Every bearer token resolves to a
+  principal of kind `agent` (`src/lib/api-auth.ts`) whoever owns it, and REST accepts only bearer
+  tokens, so `POST …/comments/:commentId/agent` could never succeed; it was built, then removed.
+  Asking is a signed-in action through the admin review route (step 18). "Machine principal" in
+  the D68 rules therefore means "a caller using an API token (REST or MCP)". Also: the agent's
+  display name is stored as a snapshot column (`agent_name`, like `author_name`) instead of being
+  resolved in `reviewPanelData`; migration 0023 is hand-written (migrations 0019–0022 have no
+  drizzle snapshots, so `db:generate` is no longer the convention).
+- 2026-12-06 (PR 3): the bottom sheet has three modes instead of always showing everything —
+  `focus` (opened from a marker, a passage tap or a deep link: only that group's threads),
+  `compose` (opened from the floating "Comment" button: only the composer or name form) and
+  `all` (the pill or the banner link). Its first header row is a sticky bar with Close and an
+  "All comments (n)" button. Markers never sit on text: a 20px round marker in the page gutter
+  when there is one (≥22px), otherwise an 8px tab flush with the viewport edge; both have a 44px
+  hit area extended inwards.

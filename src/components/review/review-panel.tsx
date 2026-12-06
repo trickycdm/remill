@@ -340,7 +340,7 @@ function Composer({
 
 function ReviewerHeader({ base, viewer }: { base: string; viewer: Extract<ReviewPanelViewer, { kind: 'reviewer' }> }) {
   return (
-    <div class="flex flex-col gap-2">
+    <div class="flex flex-col gap-2" data-rm-intro>
       <p class="text-sm text-ink">
         Reviewing as <span class="font-semibold">{viewer.name}</span>
       </p>
@@ -399,15 +399,21 @@ export function ReviewPanel({ base, viewer, threads, blocks, flash }: ReviewPane
         Comments ({open.length})
       </a>
       <header class="flex flex-col gap-2">
-        <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center justify-between gap-2" data-rm-sheet-bar>
           <h2 class="font-display text-lg text-ink">
             Review <span class="text-sm font-normal text-ink-muted">· {open.length} open</span>
           </h2>
-          <Button type="button" variant="ghost" size="sm" data-rm-close-list>
-            Close comments
-          </Button>
+          <div class="flex items-center gap-1">
+            {/* Sheet only, when it shows one thread or the composer. */}
+            <Button type="button" variant="ghost" size="sm" data-rm-show-all>
+              All comments ({open.length})
+            </Button>
+            <Button type="button" variant="ghost" size="sm" data-rm-close-list>
+              Close<span class="sr-only"> comments</span>
+            </Button>
+          </div>
         </div>
-        <p class="text-sm text-ink-muted">
+        <p class="text-sm text-ink-muted" data-rm-intro>
           {viewer.kind === 'needs_name'
             ? 'Add your name below, then select any text in the page to comment on it.'
             : readOnly

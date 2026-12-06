@@ -439,33 +439,240 @@ test.describe.serial('Document review — comments beside the text (D67)', () =>
   });
 });
 
-// On a phone the panel flows after the article, so the sticky "Comments" button
-// is how a reviewer finds it. Its own report + link, independent of the
-// serial block above.
-test.describe('Document review — narrow screens', () => {
-  test.use({ viewport: { width: 390, height: 844 } });
+// Below 1024px (D67) the document is all the reader sees, with a marker at
+// each commented line; markers, the pill, highlighted passages and the
+// floating "Comment" button open the panel as a bottom sheet. Its own report,
+// an open review link, and its own login bucket (SEC-2: one login here).
+test.describe.serial('Document review — narrow screens: markers and the bottom sheet (D67)', () => {
+  const PHONE = { width: 390, height: 844 };
+  const filler = Array.from({ length: 6 }, (_, i) => `<p>Filler paragraph ${i + 1}. ${'Words fill the line. '.repeat(12)}</p>`).join('');
+  const HTML = `<p>Alpha opens, then beta follows on the same line.</p>${filler}<p>A distant passage near the end.</p>`;
+  let ctx: BrowserContext;
+  let owner: Page;
+  let docId = '';
+  let openUrl = '';
 
-  test('a reviewer on a phone sees the invite and a sticky button that jumps to comments', async ({ page, browser }) => {
-    await loginAsAdmin(page);
-    await page.goto('/admin/c/reports/new');
-    await page.getByLabel(/^title/i).fill(`Mobile review ${RUN}`);
-    await page.getByLabel(/^page/i).fill('<p>A short page to review on a phone.</p>');
-    await page.getByRole('button', { name: /Create Reports/i }).click();
-    await page.waitForURL(/\/admin\/c\/reports\/doc_/);
-    await createReviewLink(page, '', 'group');
-    const url = await linkUrl(page, 'Open review link');
+  const phone = async (browser: Browser, url: string): Promise<Page> => {
+    const c = await browser.newContext({ viewport: PHONE, reducedMotion: 'reduce' });
+    const page = await c.newPage();
+    await page.goto(url);
+    return page;
+  };
+  const heading = (page: Page) => panel(page).getByRole('heading', { name: /^Review/ });
+  const marker = (page: Page, name: string) => page.getByRole('button', { name });
+  const overflow = (page: Page) =>
+    page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
-    const reviewer = await ctx.newPage();
-    await reviewer.goto(url);
-    await expect(reviewer.getByRole('note')).toBeInViewport();
-    const jump = reviewer.getByRole('link', { name: /^Comments \(0\)$/ });
-    await expect(jump).toBeInViewport();
-    await jump.click();
-    await expect(reviewer.getByRole('textbox', { name: /^Your name/ })).toBeInViewport();
-    // Cancel and Close do nothing here: neither is shown.
-    await expect(reviewer.getByRole('button', { name: 'Close comments' })).toBeHidden();
-    await expect(reviewer.getByRole('button', { name: 'Cancel' })).toBeHidden();
+  /** Select, press the floating button, post from the sheet, close it. */
+  async function commentInSheet(page: Page, text: string, body: string): Promise<void> {
+    await selectText(page, text);
+    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    const composer = panel(page).locator('[data-rm-composer]');
+    await expect(composer).toBeVisible();
+    await expect(composer.locator('[data-rm-quote-preview]')).toHaveText(text);
+    await expect(composer.getByLabel('Commenting on')).toHaveValue('selection');
+    await expect(composer.getByRole('textbox', { name: /^Comment/ })).toBeFocused();
+    // The floating button asked for the composer alone: no thread cards.
+    await expect(panel(page).locator('article:visible')).toHaveCount(0);
+    await expect(panel(page).getByRole('button', { name: /^All comments \(\d+\)$/ })).toBeVisible();
+    await addComment(page, body);
+    // The sheet stays open on everything, with the outcome and the new card in it.
+    await expect(heading(page)).toBeVisible();
+    await expect(panel(page).locator('article', { hasText: body })).toBeVisible();
+    await panel(page).getByRole('button', { name: 'Close comments' }).click();
+    await expect(heading(page)).toBeHidden();
+  }
+
+  test.beforeAll(async ({ browser }) => {
+    ctx = await browser.newContext({
+      reducedMotion: 'reduce',
+      viewport: PHONE,
+      extraHTTPHeaders: { 'CF-Connecting-IP': '203.0.113.116' },
+    });
+    owner = await ctx.newPage();
+    await loginAsAdmin(owner);
+    await owner.goto('/admin/c/reports/new');
+    await owner.getByLabel(/^title/i).fill(`Phone review ${RUN}`);
+    await owner.getByLabel(/^page/i).fill(HTML);
+    await owner.getByRole('button', { name: /Create Reports/i }).click();
+    await owner.waitForURL(/\/admin\/c\/reports\/doc_/);
+    docId = owner.url().split('/').pop()!;
+    await createReviewLink(owner, '', 'group');
+    openUrl = await linkUrl(owner, 'Open review link');
+    await owner.goto(`/reports/${docId}?preview=1&review=1`);
+    await expect(pill(owner)).toBeVisible();
+  });
+  test.afterAll(async () => {
     await ctx.close();
+  });
+
+  test('an unnamed reviewer: the page alone, then the pill and the banner link open the sheet', async ({ browser }) => {
+    const r = await phone(browser, openUrl);
+    await expect(r.getByRole('note')).toBeInViewport();
+    // Out of the page's flow: no panel content, just the pill.
+    await expect(heading(r)).toBeHidden();
+    await expect(pill(r)).toBeInViewport();
+    expect(await overflow(r)).toBeLessThanOrEqual(0);
+
+    await pill(r).click();
+    await expect(heading(r)).toBeVisible();
+    await expect(panel(r).getByRole('textbox', { name: /^Your name/ })).toBeVisible();
+    await expect(panel(r)).toBeFocused();
+    expect(await panel(r).evaluate((el) => getComputedStyle(el).position)).toBe('fixed');
+    expect(await overflow(r)).toBeLessThanOrEqual(0);
+    await expect(r.getByRole('button', { name: 'Cancel' })).toBeHidden();
+    await panel(r).getByRole('button', { name: 'Close comments' }).click();
+    await expect(heading(r)).toBeHidden();
+    await expect(pill(r)).toBeFocused();
+
+    await r.getByRole('link', { name: 'Go to comments' }).click();
+    await expect(heading(r)).toBeVisible();
+    await r.keyboard.press('Escape');
+    await expect(heading(r)).toBeHidden();
+    await r.context().close();
+  });
+
+  test('an open-link reviewer names themselves in the sheet and the sheet stays open', async ({ browser }) => {
+    const r = await phone(browser, openUrl);
+    await pill(r).click();
+    await panel(r).getByRole('textbox', { name: /^Your name/ }).fill('Zed');
+    await panel(r).getByRole('button', { name: 'Start reviewing' }).click();
+    await expect(panel(r).getByText('Reviewing as')).toContainText('Zed');
+    await expect(heading(r)).toBeVisible();
+    await expect(panel(r).getByLabel('Commenting on')).toBeVisible();
+    // Without a name, a selection leads to the name form with a hint.
+    await r.context().close();
+    const u = await phone(browser, openUrl);
+    await selectText(u, 'Alpha');
+    await u.getByRole('button', { name: 'Comment', exact: true }).click();
+    const name = panel(u).getByRole('textbox', { name: /^Your name/ });
+    await expect(name).toBeFocused();
+    await expect(name).toHaveAttribute('placeholder', 'Add your name first, then comment');
+    await u.context().close();
+  });
+
+  test('a selection and the floating button post a comment from the sheet', async () => {
+    await commentInSheet(owner, 'Alpha', 'Why Alpha first?');
+    await commentInSheet(owner, 'beta', 'And beta?');
+    await commentInSheet(owner, 'distant passage', 'Cite this.');
+    await expect.poll(() => owner.locator('.rm-review-marker').count()).toBe(2);
+  });
+
+  test('markers: one per commented line, grouped by proximity; tapping opens the thread', async () => {
+    const two = marker(owner, '2 comments on this passage');
+    const one = marker(owner, '1 comment on this passage');
+    await expect(two).toBeVisible();
+    await expect(one).toBeVisible();
+    expect((await one.boundingBox())!.width).toBeLessThanOrEqual(28);
+
+    // The pill shows everything: all three threads and the composer, and no
+    // "All comments" shortcut (there is nothing more to show). A closed sheet
+    // does not greet the reader with the last post's flash.
+    await pill(owner).click();
+    await expect(panel(owner).locator('article:visible')).toHaveCount(3);
+    await expect(panel(owner).locator('[data-rm-composer]')).toBeVisible();
+    await expect(panel(owner).getByRole('button', { name: /^All comments/ })).toBeHidden();
+    await expect(panel(owner).locator('[data-rm-flash]')).toBeHidden();
+    // The bar sticks: Close stays in reach after scrolling to the last card.
+    await panel(owner).evaluate((el) => void (el.scrollTop = el.scrollHeight));
+    await expect(panel(owner).getByRole('button', { name: 'Close comments' })).toBeInViewport();
+    const bar = (await panel(owner).locator('[data-rm-sheet-bar]').boundingBox())!;
+    expect(Math.abs(bar.y - (await panel(owner).boundingBox())!.y)).toBeLessThanOrEqual(2);
+    await panel(owner).getByRole('button', { name: 'Close comments' }).click();
+    await expect(pill(owner)).toBeFocused();
+
+    // A marker shows only its thread; "All comments" shows the rest.
+    await one.click();
+    const card = panel(owner).locator('article', { hasText: 'Cite this.' });
+    await expect(card).toBeFocused();
+    await expect(card).toBeInViewport();
+    await expect(panel(owner).locator('article:visible')).toHaveCount(1);
+    await expect(panel(owner).locator('[data-rm-composer]')).toBeHidden();
+    await expect(panel(owner).getByText('Select any text in the page')).toBeHidden();
+    // Scrolled into the sheet (to its top, as far as the sheet's content allows).
+    const sheet = (await panel(owner).boundingBox())!;
+    const box = (await card.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(sheet.y);
+    expect(box.y + box.height).toBeLessThanOrEqual(sheet.y + sheet.height + 1);
+    await panel(owner).getByRole('button', { name: /^All comments \(\d+\)$/ }).click();
+    await expect(panel(owner).locator('article:visible')).toHaveCount(3);
+    await expect(panel(owner).locator('[data-rm-composer]')).toBeVisible();
+    await owner.keyboard.press('Escape');
+    await expect(heading(owner)).toBeHidden();
+    await expect(one).toBeFocused();
+
+    // Two threads on one line share a marker; the sheet shows exactly those two.
+    await two.click();
+    await expect(panel(owner).locator('article', { hasText: 'Why Alpha first?' })).toBeFocused();
+    await expect(panel(owner).locator('article:visible')).toHaveCount(2);
+    await expect(panel(owner).locator('article', { hasText: 'Cite this.' })).toBeHidden();
+    await panel(owner).getByRole('button', { name: 'Close comments' }).click();
+    await expect(two).toBeFocused();
+  });
+
+  test('markers sit in the gutter, never on the commented text', async () => {
+    const clear = await owner.evaluate(() => {
+      const hl = (CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights.get('rm-review')!;
+      const hit = (a: DOMRect, b: DOMRect) =>
+        a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const markers = [...document.querySelectorAll('.rm-review-marker')].map((m) => m.getBoundingClientRect());
+      return [...hl].map((range) => {
+        const rect = range.getBoundingClientRect();
+        return { text: range.toString(), overlaps: markers.filter((m) => hit(m, rect)).length };
+      });
+    });
+    expect(clear.length).toBe(3);
+    for (const c of clear) expect(c.overlaps, `marker over “${c.text}”`).toBe(0);
+  });
+
+  test('a tap on a highlighted passage opens the sheet at its thread', async () => {
+    await owner.evaluate(() => window.scrollTo(0, 0));
+    await owner.getByText('Alpha opens').click({ position: { x: 8, y: 8 } });
+    await expect(panel(owner).locator('article', { hasText: 'Why Alpha first?' })).toBeFocused();
+    await owner.keyboard.press('Escape');
+    await expect(heading(owner)).toBeHidden();
+  });
+
+  test('no horizontal scrollbar at 390px and 320px, sheet closed and open', async () => {
+    for (const width of [390, 320]) {
+      await owner.setViewportSize({ width, height: 800 });
+      await expect.poll(() => overflow(owner)).toBeLessThanOrEqual(0);
+      await pill(owner).click();
+      await expect(heading(owner)).toBeVisible();
+      await expect.poll(() => overflow(owner)).toBeLessThanOrEqual(0);
+      await expect(owner.getByRole('button', { name: 'Cancel' })).toBeHidden();
+      await panel(owner).getByRole('button', { name: 'Close comments' }).click();
+    }
+    await owner.setViewportSize(PHONE);
+  });
+
+  test('axe: the page with markers, and the open sheet', async () => {
+    const page = await new AxeBuilder({ page: owner }).withTags(WCAG).analyze();
+    expect(page.violations, `page: ${page.violations.map((v) => v.id).join(',')}`).toEqual([]);
+    await pill(owner).click();
+    await expect(heading(owner)).toBeVisible();
+    const sheet = await new AxeBuilder({ page: owner }).withTags(WCAG).include('#rm-review-panel').analyze();
+    expect(sheet.violations, `sheet: ${sheet.violations.map((v) => v.id).join(',')}`).toEqual([]);
+    await panel(owner).getByRole('button', { name: 'Close comments' }).click();
+  });
+
+  test('1280 → 390 → 1280: cards end level with their passages again', async () => {
+    const levelDiff = async () =>
+      owner.evaluate(() => {
+        const hl = (CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights.get('rm-review')!;
+        const range = [...hl].find((r) => r.toString().includes('distant'))!;
+        const card = [...document.querySelectorAll('article[data-rm-thread]')].find((a) =>
+          a.textContent?.includes('Cite this.'),
+        )!;
+        return Math.abs(card.getBoundingClientRect().top - range.getBoundingClientRect().top);
+      });
+    await owner.setViewportSize({ width: 1280, height: 900 });
+    await expect.poll(levelDiff).toBeLessThanOrEqual(6);
+    await owner.setViewportSize(PHONE);
+    await expect(owner.locator('.rm-review-marker')).toHaveCount(2);
+    expect(await owner.evaluate(() => document.body.classList.contains('rm-review-sheet'))).toBe(true);
+    await owner.setViewportSize({ width: 1280, height: 900 });
+    await expect(owner.locator('.rm-review-marker')).toHaveCount(0);
+    await expect.poll(levelDiff).toBeLessThanOrEqual(6);
   });
 });

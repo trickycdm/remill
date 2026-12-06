@@ -507,9 +507,141 @@
     background: var(--color-surface);
     z-index: 40;
   }
-  body.rm-review-list [data-rm-close-list] {
-    display: inline-flex;
-  }
+}
+
+/* Close shows wherever the list/sheet is open (any width). */
+body.rm-review-list [data-rm-close-list] {
+  display: inline-flex;
+}
+
+/* ── Below 1024px, text in this page: markers and a bottom sheet (D67) ──
+   Closed, the panel is out of the page's flow and only the pill remains; open,
+   it is a non-modal sheet over the bottom of the page. */
+body.rm-review-sheet #main-content {
+  position: relative;
+}
+body.rm-review-sheet:not(.rm-review-list) .rm-review-panel {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+body.rm-review-sheet:not(.rm-review-list) .rm-review-panel > :not([data-rm-jump]) {
+  display: none;
+}
+body.rm-review-sheet.rm-review-list .rm-review-panel {
+  position: fixed;
+  inset: auto 0 0 0;
+  max-height: 70dvh;
+  overflow-y: auto;
+  z-index: 40;
+  padding: 0 1rem;
+  padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  border-radius: 1rem 1rem 0 0;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-lg);
+}
+/* The header's children become the sheet's own, so the bar can stick. */
+body.rm-review-sheet.rm-review-list .rm-review-panel > header {
+  display: contents;
+}
+body.rm-review-sheet.rm-review-list [data-rm-sheet-bar] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0.75rem 0 0.5rem;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+body.rm-review-sheet.rm-review-list [data-rm-thread],
+body.rm-review-sheet.rm-review-list [data-rm-composer] {
+  scroll-margin-top: 4.5rem;
+}
+body.rm-review-sheet.rm-review-list [data-rm-jump] {
+  display: none;
+}
+/* Tap targets of at least 44px inside the sheet. */
+body.rm-review-sheet.rm-review-list .rm-review-panel :is(button, select, input:not([type='hidden'])) {
+  min-height: 2.75rem;
+}
+body.rm-review-sheet.rm-review-list .rm-review-panel summary {
+  display: list-item;
+  line-height: 2.75rem;
+}
+/* The sheet shows what was asked for: one thread's cards, the composer, or all. */
+[data-rm-show-all] {
+  display: none;
+}
+body.rm-review-focus [data-rm-show-all],
+body.rm-review-compose [data-rm-show-all] {
+  display: inline-flex;
+}
+body.rm-review-focus .rm-review-panel :is([data-rm-composer], [data-rm-name-form], [data-rm-empty], [data-rm-intro]),
+body.rm-review-focus .rm-review-panel [data-rm-thread]:not([data-rm-focus]),
+body.rm-review-focus .rm-review-panel [data-rm-resolved]:not(:has([data-rm-focus])) {
+  display: none;
+}
+body.rm-review-focus .rm-review-panel [data-rm-resolved] > summary {
+  display: none;
+}
+body.rm-review-compose .rm-review-panel :is(section, [data-rm-resolved], [data-rm-intro]) {
+  display: none;
+}
+/* Markers: the island's layer over the page. A marker is a 20px round button
+   in the gutter beside the text column; on a full-bleed page (no gutter) a slim
+   tab at the viewport's edge. The hit area grows to 44px, inwards only, so it
+   never causes horizontal overflow. */
+[data-rm-markers] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+.rm-review-marker {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--color-pop);
+  border-radius: 9999px;
+  background: var(--color-pop-soft);
+  color: var(--color-pop-text);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.rm-review-marker::before {
+  content: '';
+  position: absolute;
+  inset: -12px 0 -12px -24px;
+}
+.rm-review-marker:empty::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--color-pop);
+}
+.rm-review-marker[data-rm-tab] {
+  width: 8px;
+  height: 28px;
+  border-right: 0;
+  border-radius: 4px 0 0 4px;
+}
+.rm-review-marker[data-rm-tab]::before {
+  inset: -8px 0 -8px -36px;
+}
+.rm-review-marker[data-rm-tab]:empty::after {
+  content: none;
+}
+.rm-review-marker:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
 }
 
 /* The framed viewer's rules stay in the components layer, as they always were. */
