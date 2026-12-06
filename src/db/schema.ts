@@ -541,7 +541,7 @@ export const events = sqliteTable(
     seq: integer('seq').primaryKey({ autoIncrement: true }),
     // 'document.created|updated|deleted|restored|published|unpublished',
     // 'media.created|deleted', 'collection.created|updated|deleted',
-    // 'comment.created|resolved|reopened' (D55; resource = the document id)
+    // 'comment.created|resolved|reopened|agent_requested' (D55/D68; resource = the document id)
     type: text('type').notNull(),
     // Affected collection slug ('media' for media events) — the read filter's axis.
     collection: text('collection').notNull(),

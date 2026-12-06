@@ -953,7 +953,7 @@ export async function buildToolsForPrincipal(
         intent: { type: 'string', enum: [...comments.COMMENT_INTENTS] },
         requested: {
           type: 'boolean',
-          description: 'only threads a person has asked an agent to handle and that are not yet answered',
+          description: 'only threads asked of an agent that are still open and unanswered',
         },
       },
       required: ['id'],

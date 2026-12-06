@@ -51,7 +51,7 @@ function commentPaths(slug: string, tag: string): Record<string, unknown> {
           {
             name: 'requested',
             in: 'query',
-            description: 'Set to 1 for only threads a person asked an agent to handle and that are not yet answered.',
+            description: 'Set to 1 for only threads asked of an agent that are still open and unanswered.',
             schema: { type: 'string', enum: ['1'] },
           },
         ],

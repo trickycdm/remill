@@ -489,7 +489,11 @@ describe('comments service (D55)', () => {
 
     beforeEach(async () => {
       editor = await makePrincipal(db, NOW, { id: 'prn_editor', role: 'editor' });
-      agent = await makePrincipal(db, NOW, { id: 'prn_agent', kind: 'agent', role: 'editor', surface: 'mcp' });
+      // Arrived with a bearer token, like a real REST/MCP caller (`tokenId` is what marks it).
+      agent = {
+        ...(await makePrincipal(db, NOW, { id: 'prn_agent', kind: 'agent', role: 'editor', surface: 'mcp' })),
+        tokenId: 'tok_test',
+      };
       reader = await makePrincipal(db, NOW, { id: 'prn_reader', role: 'reader' });
     });
 
@@ -576,8 +580,11 @@ describe('comments service (D55)', () => {
       expect(again.agent).toMatchObject({ state: 'requested', principalId: null, name: null, seenAt: null });
 
       const b = await thread(true);
+      // A person resolving clears the request; reopening never revives it.
       await comments.setThreadResolved(db, editor, 'reports', docId, b.id, true, NOW);
-      expect((await rootOf(editor, b.id)).agent?.state).toBe('requested');
+      expect((await rootOf(editor, b.id)).agent).toBeNull();
+      await comments.setThreadResolved(db, editor, 'reports', docId, b.id, false, NOW);
+      expect((await rootOf(editor, b.id)).agent).toBeNull();
       const c = await thread(true);
       await comments.setThreadResolved(db, agent, 'reports', docId, c.id, true, NOW);
       expect((await rootOf(editor, c.id)).agent?.state).toBe('answered');
@@ -607,6 +614,38 @@ describe('comments service (D55)', () => {
         comments.createThread(db, alice, 'reports', docId, { body: 'sneaky', askAgent: true }, NOW),
       ).rejects.toBeInstanceOf(ForbiddenError);
       expect(await agentEvents()).toBe(0);
+    });
+
+    it('a filtered read marks seen only what it returned', async () => {
+      const t = await thread(true);
+      const other = await thread(true);
+      await comments.setThreadResolved(db, admin, 'reports', docId, other.id, true, NOW); // clears its request
+      const none = await comments.listThreads(db, asPrincipal(agent), 'reports', docId, { status: 'resolved' }, NOW);
+      expect(none.map((x) => x.root.id)).toEqual([other.id]);
+      expect((await rootOf(editor, t.id)).agent?.state).toBe('requested');
+      await comments.listThreads(db, asPrincipal(agent), 'reports', docId, { intent: 'nit' }, NOW);
+      expect((await rootOf(editor, t.id)).agent?.state).toBe('requested');
+      await comments.listThreads(db, asPrincipal(agent), 'reports', docId, { requested: true }, NOW);
+      expect((await rootOf(editor, t.id)).agent?.state).toBe('seen');
+    });
+
+    it('a brief that drops an asked thread to fit its budget does not mark it seen', async () => {
+      const asked = await comments.createThread(db, asPrincipal(editor), 'reports', docId, { body: 'a'.repeat(3000), askAgent: true }, NOW);
+      await comments.renderReview(db, agent, 'reports', docId, { budget: 40 }, NOW);
+      expect((await rootOf(editor, asked.root.id)).agent?.state).toBe('requested');
+      await comments.renderReview(db, agent, 'reports', docId, {}, NOW);
+      expect((await rootOf(editor, asked.root.id)).agent?.state).toBe('seen');
+    });
+
+    it('a non-token agent-kind principal reads without marking, and the system principal cannot ask', async () => {
+      const t = await thread(true);
+      const sessionAgent: Principal = { id: 'prn_agent', kind: 'agent', surface: 'mcp' };
+      await comments.listThreads(db, asPrincipal(sessionAgent), 'reports', docId, {}, NOW);
+      expect((await rootOf(editor, t.id)).agent?.state).toBe('requested');
+      const system: Principal = { id: 'system', kind: 'system', surface: 'rest' };
+      await expect(comments.requestAgent(db, system, 'reports', docId, t.id, true, NOW)).rejects.toBeInstanceOf(
+        ForbiddenError,
+      );
     });
 
     it('the requested filter keeps requested and seen, drops answered and unasked', async () => {

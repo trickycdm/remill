@@ -72,6 +72,12 @@ export interface CommentRecord {
   readonly createdAt: string;
 }
 
+/** One definition of "pending" (D68): an open thread an agent was asked to
+ *  handle and has not yet answered. */
+export function isAgentPending(root: CommentRecord): boolean {
+  return root.status === 'open' && (root.agent?.state === 'requested' || root.agent?.state === 'seen');
+}
+
 export interface ReviewerRecord {
   readonly id: string;
   readonly grantId: string;
@@ -180,6 +186,9 @@ export interface NewComment {
   /** A new root created already asking an agent (D68) — with its own event. */
   readonly agentRequest?: { readonly requestedBy: string; readonly at: string };
   readonly agentEvent?: EventInput;
+  /** A reply by an API-token caller answers its root's pending request in the
+   *  same batch (guarded: only `requested`/`seen` roots change). */
+  readonly agentAnswered?: { readonly principalId: string; readonly name: string };
 }
 
 /** Insert one comment and its outbox event(s) atomically. Returns the new id. */
@@ -213,11 +222,24 @@ export async function insertComment(db: Database, input: NewComment, _grant: Gra
     }),
     eventInsert(db, input.event),
     ...(input.agentEvent ? [eventInsert(db, input.agentEvent)] : []),
+    ...(input.agentAnswered && input.threadId ? [answeredUpdate(db, input.threadId, input.agentAnswered)] : []),
   ] as Batch);
   return id;
 }
 
-/** Resolve or reopen a thread (root row), with its outbox event. */
+/** The guarded `requested`/`seen` → `answered` update, as a batch item. */
+function answeredUpdate(db: Database, rootId: string, agent: { readonly principalId: string; readonly name: string }) {
+  return db
+    .update(comments)
+    .set({ agentState: 'answered', agentPrincipalId: agent.principalId, agentName: agent.name })
+    .where(
+      and(eq(comments.id, rootId), isNull(comments.threadId), inArray(comments.agentState, ['requested', 'seen'])),
+    );
+}
+
+/** Resolve or reopen a thread (root row), with its outbox event. When
+ *  resolving, `agent` settles a pending request in the same batch: a token
+ *  caller answers it, a person's resolve clears it (D68). */
 export async function setThreadStatus(
   db: Database,
   rootId: string,
@@ -226,6 +248,7 @@ export async function setThreadStatus(
     | { readonly status: 'open' },
   event: EventInput,
   _grant: Grant,
+  agent?: { readonly answeredBy: { readonly principalId: string; readonly name: string } | null },
 ): Promise<void> {
   const values =
     change.status === 'resolved'
@@ -237,6 +260,29 @@ export async function setThreadStatus(
       .set(values)
       .where(and(eq(comments.id, rootId), isNull(comments.threadId))),
     eventInsert(db, event),
+    ...(change.status === 'resolved' && agent
+      ? [
+          agent.answeredBy
+            ? answeredUpdate(db, rootId, agent.answeredBy)
+            : db
+                .update(comments)
+                .set({
+                  agentState: null,
+                  agentRequestedBy: null,
+                  agentRequestedAt: null,
+                  agentPrincipalId: null,
+                  agentName: null,
+                  agentSeenAt: null,
+                })
+                .where(
+                  and(
+                    eq(comments.id, rootId),
+                    isNull(comments.threadId),
+                    inArray(comments.agentState, ['requested', 'seen']),
+                  ),
+                ),
+        ]
+      : []),
   ] as Batch);
 }
 
@@ -274,39 +320,22 @@ export async function setAgentRequest(
   await db.batch((event ? [update, eventInsert(db, event)] : [update]) as Batch);
 }
 
-/** An agent replied to or resolved the thread: `requested`/`seen` → `answered`. */
-export async function setAgentAnswered(
-  db: Database,
-  rootId: string,
-  agent: { readonly principalId: string; readonly name: string },
-  _grant: Grant,
-): Promise<void> {
-  await db
-    .update(comments)
-    .set({ agentState: 'answered', agentPrincipalId: agent.principalId, agentName: agent.name })
-    .where(
-      and(
-        eq(comments.id, rootId),
-        isNull(comments.threadId),
-        inArray(comments.agentState, ['requested', 'seen']),
-      ),
-    );
-}
-
-/** An agent read the document's threads: every open `requested` root becomes
- *  `seen` by that agent, in one UPDATE. */
+/** An API-token caller read these threads: the open `requested` roots among
+ *  `rootIds` — exactly the ones the read returned — become `seen`. */
 export async function markRequestedSeen(
   db: Database,
-  documentId: string,
+  rootIds: readonly string[],
   agent: { readonly principalId: string; readonly name: string },
   at: string,
+  _grant: Grant,
 ): Promise<void> {
+  if (!rootIds.length) return;
   await db
     .update(comments)
     .set({ agentState: 'seen', agentPrincipalId: agent.principalId, agentName: agent.name, agentSeenAt: at })
     .where(
       and(
-        eq(comments.documentId, documentId),
+        inArray(comments.id, [...rootIds]),
         isNull(comments.threadId),
         eq(comments.status, 'open'),
         eq(comments.agentState, 'requested'),

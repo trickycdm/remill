@@ -10,7 +10,7 @@ const factory = createFactory<{ Bindings: Env }>();
 
 /** GET /api/c/:collection/:id/comments — the document's review threads (D55),
  *  roots with replies. `?status=open|resolved`, `?intent=<intent>`, `?requested=1` (asked of an
- *  agent, not yet answered) filter. A read made with an API token marks
+ *  agent, still open and unanswered) filter. A read made with an API token marks
  *  requested threads seen. */
 export const onRequestGet = factory.createHandlers(async (c) => {
   const now = nowIso();

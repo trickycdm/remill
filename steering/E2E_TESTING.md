@@ -47,8 +47,8 @@ these):
   D1 the seed scripts populate, and halved the suite's wall-clock (2026-07-05).
 - **Serial, one worker.** All specs share one server + one local D1; parallel workers collide on
   shared state (unique slugs, seeded rows). Correctness over speed.
-- **Every spec file sets its own `CF-Connecting-IP`** (`test.use({ extraHTTPHeaders })`, distinct
-  203.0.113.x per file) so the SEC-2 login limiter (10/min/IP) buckets files separately — and a
+- **Every spec file — and every serial describe that logs in — sets its own `CF-Connecting-IP`**
+  (`test.use({ extraHTTPHeaders })` or the context's headers, distinct 203.0.113.x each) so the SEC-2 login limiter (10/min/IP) buckets files separately — and a
   file with ~10+ `loginAsAdmin` calls must give login-heavy tests a nested-describe bucket of their
   own. **The long-standing "late-suite axe flake" was this limiter, not a11y and not timing** —
   when a login-dependent test fails late in a fast suite, check the 429 path FIRST (2026-07-05).

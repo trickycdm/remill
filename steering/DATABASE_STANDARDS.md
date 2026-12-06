@@ -210,7 +210,7 @@ ERROR_HANDLING.md.
 
 1. Edit `src/db/schema.ts`. 2. `bun run db:generate` (Drizzle Kit diffs, emits SQL in
 `src/db/migrations/`). 3. **Review the SQL** — add indexes and CHECK constraints Drizzle Kit omits.
-4. `bun run db:migrate` (local, `--local`). 5. `bun run db:migrate:remote` (production).
+4. `bun run db:migrate` (local, `--local`). **Note:** the Drizzle snapshots in `src/db/migrations/meta/` stop at `0018_snapshot.json`, so migrations 0019 onwards are hand-written; do not run `db:generate` until the snapshots are regenerated, or it will diff against 0018 and re-emit those changes. 5. `bun run db:migrate:remote` (production).
 
 **Never edit an applied migration** — create a new one. For destructive changes to the *fixed* schema,
 use expand-contract (add nullable → write both → backfill → switch reads → drop old in a later

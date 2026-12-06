@@ -71,7 +71,8 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
     const versions = canUpdate ? await listRevisionMeta(db, principal, slug, id, now) : [];
     const open = (drawer: string) => `document.getElementById('${drawer}').showModal()`;
 
-    // Comments (D55): `?review=1` docks the review panel beside the frame, for
+    // Comments (D55): `?review=1` adds the review panel — a plain column beside the frame (the
+    // text is inside the frame, so no margin cards, D67) — for
     // a principal who may take part. Only on the current version — anchors are
     // located against the live text.
     const field = pageFieldOf(def);
