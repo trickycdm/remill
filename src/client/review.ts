@@ -881,6 +881,26 @@ function mount(panelId: string): void {
   });
   document.addEventListener('click', (e) => {
     const target = e.target as Element | null;
+    // A click anywhere outside the review controls closes the open card (never
+    // the composer: a half-written comment must survive a stray click), without
+    // moving focus. This listener runs before the passage-click one, so a click
+    // on a highlighted passage still ends with that passage's card open.
+    if (
+      inMargin() &&
+      activeId &&
+      activeId !== 'composer' &&
+      !target?.closest?.(`#${panelId}`) &&
+      !target?.closest?.('.rm-review-edge') &&
+      target !== floating
+    ) {
+      activeId = null;
+      applyOpenState();
+      doc.activate(null);
+      // Not synchronously: collapsing the card can shrink the page, and the
+      // passage-click handler that follows must still hit-test the click where
+      // the reader made it.
+      scheduleLayout();
+    }
     const marker = target?.closest?.<HTMLElement>('.rm-review-marker');
     if (marker) {
       const ids = (marker.getAttribute('data-rm-marker-threads') ?? '').split(' ').filter(Boolean);

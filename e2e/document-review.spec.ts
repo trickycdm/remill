@@ -437,6 +437,50 @@ test.describe.serial('Document review — comments beside the text (D67)', () =>
     await composer.getByRole('button', { name: 'Cancel' }).click();
     await expect(composer).toHaveCount(0);
   });
+
+  test('a click outside closes an open card; a passage click opens its card; the composer stays', async () => {
+    await commentOnSelection(owner, 'A second passage', 'Second thread');
+    const clickPassage = async (needle: string) => {
+      const at = await owner.evaluate((n) => {
+        const hl = (CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights.get('rm-review')!;
+        const range = [...hl].find((r) => r.toString().includes(n))!;
+        range.startContainer.parentElement!.scrollIntoView({ block: 'center' });
+        const box = range.getClientRects()[0]!;
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+      }, needle);
+      await owner.mouse.click(at.x, at.y);
+    };
+    const first = await openThread(owner, 'Is this the right target?');
+    const second = panel(owner).locator('article', { hasText: 'Second thread' });
+
+    // Outside click: the card closes, and focus is not moved into anything.
+    await owner.getByRole('heading', { level: 1 }).click();
+    await expect(first).not.toHaveAttribute('data-rm-open', '');
+    await expect(first).not.toBeFocused();
+
+    // Its own passage opens it, and clicking that passage again leaves it open.
+    await clickPassage('alignment target');
+    await expect(first).toHaveAttribute('data-rm-open', '');
+    // (Paused so the two clicks are not read as a double-click, which selects a word.)
+    await owner.waitForTimeout(700);
+    await clickPassage('alignment target');
+    await expect(first).toHaveAttribute('data-rm-open', '');
+
+    // Another thread's passage switches to that thread.
+    await clickPassage('A second passage');
+    await expect(second).toHaveAttribute('data-rm-open', '');
+    await expect(first).not.toHaveAttribute('data-rm-open', '');
+
+    // An open composer is not closed by a stray click.
+    await selectText(owner, 'A second passage');
+    await owner.getByRole('button', { name: 'Comment', exact: true }).click();
+    const composer = panel(owner).locator('[data-rm-composer][data-rm-open]');
+    await expect(composer).toBeVisible();
+    await owner.getByRole('heading', { level: 1 }).click();
+    await expect(composer).toBeVisible();
+    await composer.getByRole('button', { name: 'Cancel' }).click();
+    await expect(composer).toHaveCount(0);
+  });
 });
 
 // Below 1024px (D67) the document is all the reader sees, with a marker at
