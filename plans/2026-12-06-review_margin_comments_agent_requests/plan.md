@@ -1,6 +1,6 @@
 # Review comments beside the text, and asking an agent from a thread (D67, D68)
 
-**Status: IN PROGRESS — 2026-12-06** · PRs 1–3 (steps 1–11) and PR 5's server steps (14–17) built and committed locally; PR 4 next, then step 18 and docs
+**Status: BUILT — 2026-12-06** · all 19 steps done and committed locally on a five-branch stack (not pushed); review pending
 
 ## Bottom line
 
@@ -463,7 +463,7 @@ the reduced-motion workaround in `e2e/helpers/auth.ts`).
     (`toBeLessThan(34_000)`) and the gating snapshot (no tool is added, so the snapshot must not
     change). [workstream: F]
 
-18. **The card and the admin route.** Add
+18. **DONE** · **The card and the admin route.** Add
     `src/routes/admin/c/[collection]/[id]/review/comments/[commentId]/agent.tsx` (a copy of the
     sibling `resolve.tsx` shape: form field `on`, call `requestAgent` inside `withFlash`, answer
     with `principalPanel`). In `review-panel.tsx`, for a principal viewer: a status line in the
@@ -480,7 +480,7 @@ the reduced-motion workaround in `e2e/helpers/auth.ts`).
 
 ### Documentation (in each PR, not a separate one)
 
-19. **Record the decisions and update the standards.** PR 2: add **D67** to
+19. **DONE** · **Record the decisions and update the standards.** PR 2: add **D67** to
     `docs/TECH_DECISIONS.md` (decision, why, rejected alternatives: per-thread fragment endpoints;
     a second popover element duplicating the card; measuring free width instead of one breakpoint;
     copying Open Artifacts' selector-plus-offset anchoring). Add the margin-card pattern to
@@ -590,3 +590,9 @@ touches the MCP handler broadly and belongs with the agent-editing plan below.
   message arrives, so they trail the frame's text by one frame. "n above" / "n below" reserve
   their own space; cards are packed bottom-up within the column so they never overlap unless
   there are more than fit. `frameDocument` keeps positions only for ids the shell asked it to paint.
+- 2026-12-06: in the margin layout a click outside the review controls closes the open card
+  (a mouse user otherwise had only Escape, since an open card's toggle is hidden). An open
+  composer is never closed this way.
+- 2026-12-06: branch layout as built — `feat/review-margin-1-foundations` → `-2-margin` →
+  `-3-sheet` → `-4-frame` → `feat/review-agent-requests` (D68 server, D68 card UI, docs). The
+  D67/D68 docs (step 19) are one commit at the tip rather than split across PRs 2 and 5.
