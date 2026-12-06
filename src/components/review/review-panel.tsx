@@ -185,11 +185,13 @@ function ThreadCard({
         <span class="sr-only">Show thread by {root.author.name}</span>
       </button>
       <div data-rm-detail id={detailId} class="flex flex-col gap-3">
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="rm-review-badges flex flex-wrap items-center gap-2">
         {root.intent ? <Badge tone={root.intent === 'must_fix' ? 'danger' : 'neutral'}>{INTENT_LABEL[root.intent]}</Badge> : null}
         {resolved ? <Badge tone="success">Resolved · rev {root.resolvedRevision}</Badge> : null}
         {root.author.kind === 'principal' && root.visibility === 'internal' ? (
-          <Badge tone="info">Internal</Badge>
+          <span data-rm-more>
+            <Badge tone="info">Internal</Badge>
+          </span>
         ) : null}
       </div>
       <div data-rm-more>
@@ -287,7 +289,7 @@ function Composer({
         data-rm-quote-preview
         aria-live="polite"
       />
-      <FormField fieldId={`rm-review-target-${n}`} label="Commenting on">
+      <FormField fieldId={`rm-review-target-${n}`} label="Commenting on" class="rm-review-target">
         <Select id={`rm-review-target-${n}`} name="target">
           <option value="selection" disabled data-rm-selection-option>
             Selected text (select text in the page)
@@ -328,7 +330,7 @@ function Composer({
         <Button type="submit" size="sm">
           Add comment
         </Button>
-        <Button type="button" variant="ghost" size="sm" class="hidden" data-rm-cancel>
+        <Button type="button" variant="ghost" size="sm" data-rm-cancel>
           Cancel
         </Button>
       </div>
@@ -361,7 +363,7 @@ function ReviewerHeader({ base, viewer }: { base: string; viewer: Extract<Review
 
 function NameForm({ base }: { base: string }) {
   return (
-    <form class="flex flex-col gap-3" data-on:submit={post(`${base}/identify`)}>
+    <form class="flex flex-col gap-3" data-rm-name-form data-on:submit={post(`${base}/identify`)}>
       <p class="text-sm text-ink">Your name is shown next to your comments.</p>
       <FormField fieldId="rm-review-name" label="Your name" required>
         <Input id="rm-review-name" name="name" required maxlength={MAX_REVIEWER_NAME_CHARS} autocomplete="name" />
@@ -401,7 +403,7 @@ export function ReviewPanel({ base, viewer, threads, blocks, flash }: ReviewPane
           <h2 class="font-display text-lg text-ink">
             Review <span class="text-sm font-normal text-ink-muted">· {open.length} open</span>
           </h2>
-          <Button type="button" variant="ghost" size="sm" class="hidden" data-rm-close-list>
+          <Button type="button" variant="ghost" size="sm" data-rm-close-list>
             Close comments
           </Button>
         </div>
@@ -417,6 +419,7 @@ export function ReviewPanel({ base, viewer, threads, blocks, flash }: ReviewPane
       {flash ? (
         <p
           role={flash.tone === 'error' ? 'alert' : 'status'}
+          data-rm-flash
           class={
             flash.tone === 'error'
               ? 'rounded-md bg-danger-soft px-3 py-2 text-sm text-danger'
@@ -435,11 +438,13 @@ export function ReviewPanel({ base, viewer, threads, blocks, flash }: ReviewPane
         {open.length ? (
           open.map((t) => <ThreadCard base={base} thread={t} viewer={viewer} />)
         ) : (
-          <p class="text-sm text-ink-muted">No open comments yet.</p>
+          <p class="text-sm text-ink-muted" data-rm-empty>
+            No open comments yet.
+          </p>
         )}
       </section>
       {resolved.length ? (
-        <details class="flex flex-col gap-3">
+        <details class="flex flex-col gap-3" data-rm-resolved>
           <summary class="cursor-pointer text-sm text-ink-muted">Resolved ({resolved.length})</summary>
           <div class="mt-3 flex flex-col gap-3">
             {resolved.map((t) => (

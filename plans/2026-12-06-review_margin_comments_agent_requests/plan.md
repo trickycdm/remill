@@ -1,6 +1,6 @@
 # Review comments beside the text, and asking an agent from a thread (D67, D68)
 
-**Status: IN PROGRESS — 2026-12-06** · PR 1 (steps 1–4) built on `feat/review-margin-1-foundations`
+**Status: IN PROGRESS — 2026-12-06** · PR 1 (steps 1–4) and PR 2 (steps 5–9) built and committed locally; PR 3 next
 
 ## Bottom line
 
@@ -290,7 +290,7 @@ the reduced-motion workaround in `e2e/helpers/auth.ts`).
 
 ### PR 2 — the margin layout on wide screens · branch `feat/review-margin-2-margin`
 
-5. **Let the island ask where each thread is.** In `src/client/review.ts` extend `ReviewDocument`
+5. **DONE** · **Let the island ask where each thread is.** In `src/client/review.ts` extend `ReviewDocument`
    with `rects(): ReadonlyMap<string, {top: number; bottom: number}>` (viewport coordinates of each
    painted thread's passage or figure) and `onLayout(cb: () => void)` (fires when those positions
    may have changed). Implement both in `domDocument` from the `ranges` and `blocks` maps it
@@ -300,7 +300,7 @@ the reduced-motion workaround in `e2e/helpers/auth.ts`).
    frame's box in `frameDocument`). — files: `src/client/review.ts` — done when: type-check passes
    and behaviour is unchanged (the three review specs pass). [workstream: C]
 
-6. **Margin layout CSS.** In `src/tailwind.css`, replace the `body.rm-reviewing` rules with the
+6. **DONE** · **Margin layout CSS.** In `src/tailwind.css`, replace the `body.rm-reviewing` rules with the
    three layouts from the Design table: `body.rm-review-margin` (≥1024px: `padding-right: 20rem`;
    `#main-content` relative; panel absolute at `left: 100%`, 18rem wide, 1.5rem gap, transparent,
    no border; header, composer, `[data-rm-place]` cards with status resolved and the "Resolved"
@@ -317,7 +317,7 @@ the reduced-motion workaround in `e2e/helpers/auth.ts`).
    done when: with the classes toggled by hand in dev tools at 1024px and 1440px there is no
    horizontal scrollbar and the list column covers no article text. [workstream: C]
 
-7. **Margin layout in the island.** In `src/client/review.ts` `mount()`: when the document is not
+7. **DONE** · **Margin layout in the island.** In `src/client/review.ts` `mount()`: when the document is not
    framed and `matchMedia('(min-width: 1024px)')` matches, set `rm-review-margin` on `<body>`
    instead of `rm-reviewing` (follow the media query's `change` event). Add `layout()`: read
    `doc.rects()` and the panel's rect; build a `StackItem` for every open card (`top` = passage
@@ -339,7 +339,7 @@ the reduced-motion workaround in `e2e/helpers/auth.ts`).
    aligned; and the "All comments" pill shows the list including resolved threads.
    [workstream: C]
 
-8. **Composer opens at the selection.** In `mount()`: the floating button's click handler, and a
+8. **DONE** · **Composer opens at the selection.** In `mount()`: the floating button's click handler, and a
    `keydown` for `Ctrl/Cmd+Alt+M` while a selection is pending, set `data-rm-open` and
    `data-rm-from-selection` on `[data-rm-composer]`, record the selection's `selectionTop` as the
    composer's desired top, make it the active item, call `layout()` and focus the textarea
@@ -352,7 +352,7 @@ the reduced-motion workaround in `e2e/helpers/auth.ts`).
    in the margin level with the selection, typing and submitting produces a card at that passage
    and a closed composer, and the same works from the keyboard chord. [workstream: C]
 
-9. **Update the end-to-end tests for the margin layout.** In `e2e/document-review.spec.ts` and
+9. **DONE** · **Update the end-to-end tests for the margin layout.** In `e2e/document-review.spec.ts` and
    `e2e/inline-pages.spec.ts`: text-selection comments go through the floating button and the
    margin composer; whole-document and figure comments open "All comments" first. Add: (a) at a
    1280×900 viewport, a thread card's `boundingBox().y` is within 6px of its highlighted range's
@@ -556,3 +556,16 @@ touches the MCP handler broadly and belongs with the agent-editing plan below.
   form `panel.getByText('<comment>')` then matched two elements. The compact form is now CSS over
   the one copy (`data-rm-more`, `.rm-review-body`, `.rm-review-count`) with an empty stretched
   toggle button. Affects the "Cards" design section and steps 3, 6 and 7.
+- 2026-12-06: In the margin layout the "Comments (n)" control is the card column's sticky header
+  (a quiet text control on the page background that cards scroll under), not a fixed bottom-right
+  pill: at 1024–1280px the pill sat on top of the cards. It stays a fixed pill on narrow screens.
+  `stackCards` `minTop` is the header's height + 8px.
+- 2026-12-06: The review layout CSS is **unlayered** (outside `@layer components`). The panel's own
+  markup carries utility classes, and a layered rule loses to utilities whatever its specificity.
+  The framed viewer's rules stay in the components layer.
+- 2026-12-06: Additions found while building PR 2: outcome and error messages show as a small fixed
+  toast in the margin layout (the header that held them is hidden; a status clears after 8s, an
+  error stays); the margin composer drops its "New comment" heading; the "Internal" badge is hidden
+  on compact cards; Cancel and Close are hidden by default in CSS and shown only where they act;
+  the reviewer banner's "Go to comments" link opens the list (`data-rm-jump="open"`), moved here
+  from step 11.

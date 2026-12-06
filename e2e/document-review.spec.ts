@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Browser } from '@playwright/test';
+import { test, expect, type Page, type Browser, type BrowserContext } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { loginAsAdmin } from './helpers/auth';
 import { openShare, openNewLink, linkRow, linkUrl } from './helpers/share';
@@ -53,6 +53,30 @@ async function reviewerPage(browser: Browser, url: string): Promise<Page> {
 
 const panel = (page: Page) => page.getByRole('complementary', { name: 'Review comments' });
 
+/** The pill that opens (and closes) the full list of comments — "All comments". */
+const pill = (page: Page) => panel(page).getByRole('button', { name: /^Comments \(\d+\)$/ });
+
+async function showAllComments(page: Page): Promise<void> {
+  await pill(page).click();
+  await expect(panel(page).getByRole('heading', { name: /^Review/ })).toBeVisible();
+}
+
+async function hideAllComments(page: Page): Promise<void> {
+  await panel(page).getByRole('button', { name: 'Close comments' }).click();
+  await expect(panel(page).getByRole('heading', { name: /^Review/ })).toBeHidden();
+}
+
+/** Open a thread card in the margin (compact cards hide the quote, replies and
+ *  actions until opened). Returns the card. */
+async function openThread(page: Page, text: string) {
+  const card = panel(page).locator('article', { hasText: text });
+  if ((await card.getAttribute('data-rm-open')) === null) {
+    await card.getByRole('button', { name: /^Show thread by/ }).click();
+  }
+  await expect(card).toHaveAttribute('data-rm-open', '');
+  return card;
+}
+
 async function addComment(page: Page, body: string, opts: { target?: string; intent?: string } = {}) {
   const p = panel(page);
   if (opts.target) await p.getByLabel('Commenting on').selectOption({ label: opts.target });
@@ -66,6 +90,27 @@ async function addComment(page: Page, body: string, opts: { target?: string; int
   }
   await p.getByRole('button', { name: 'Add comment' }).click();
   await expect(p.getByRole('status')).toHaveText('Comment added.');
+}
+
+/** Comment on selected text, as a reader does: select, press the floating
+ *  "Comment" button, fill the composer that opens at the selection. */
+async function commentOnSelection(
+  page: Page,
+  text: string,
+  body: string,
+  opts: { intent?: string } = {},
+): Promise<void> {
+  await selectText(page, text);
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(panel(page).locator('[data-rm-composer][data-rm-open]')).toBeVisible();
+  await addComment(page, body, opts);
+}
+
+/** A comment on the whole document or a figure is made from the full list. */
+async function commentFromList(page: Page, body: string, opts: { target?: string; intent?: string } = {}) {
+  await showAllComments(page);
+  await addComment(page, body, opts);
+  await hideAllComments(page);
 }
 
 /** Save the edit form and wait for the save round-trip AND the reload it
@@ -116,18 +161,24 @@ test.describe.serial('Document review — review links, anchored comments, the o
 
   test('a personal-link reviewer comments on selected text and on a figure; highlights paint', async ({ browser }) => {
     const alice = await reviewerPage(browser, links.alice);
-    await expect(panel(alice).getByText('Reviewing as')).toContainText('Alice');
-    // Signposting: the invite banner above the article and the panel's how-to.
+    // Signposting: the invite banner above the article and the panel's how-to
+    // (in the full list — the margin shows only the cards).
     await expect(alice.getByRole('note')).toContainText("You've been asked to review this.");
+    await showAllComments(alice);
+    await expect(panel(alice).getByText('Reviewing as')).toContainText('Alice');
     await expect(panel(alice).getByText('Select any text in the page to comment on it')).toBeVisible();
     await expect(panel(alice).getByText('Other reviewers on group links can see your comments.')).toBeVisible();
+    await hideAllComments(alice);
 
+    // Selecting text and pressing "Comment" opens the composer in the margin,
+    // with the selection as its target.
     await selectText(alice, 'grew 12%');
+    await alice.getByRole('button', { name: 'Comment', exact: true }).click();
     await expect(panel(alice).locator('[data-rm-quote-preview]')).toHaveText('grew 12%');
     await expect(panel(alice).getByLabel('Commenting on')).toHaveValue('selection');
     await addComment(alice, 'What is the source for this?', { intent: 'Must fix' });
 
-    const card = panel(alice).locator('article', { hasText: 'What is the source for this?' });
+    const card = await openThread(alice, 'What is the source for this?');
     await expect(card.locator('blockquote')).toHaveText('grew 12%');
     await expect(card.getByText('Must fix')).toBeVisible();
     await expect
@@ -135,20 +186,22 @@ test.describe.serial('Document review — review links, anchored comments, the o
       .toBe(1);
 
     // A posted comment resets the composer (no stale target or quote carried over).
+    await showAllComments(alice);
     await expect(panel(alice).getByLabel('Commenting on')).toHaveValue('document');
     await expect(panel(alice).locator('[data-rm-quote-preview]')).toBeHidden();
     await addComment(alice, 'Label the axes', { target: 'Figure: revenue-chart' });
     await expect(panel(alice).locator('article', { hasText: 'Label the axes' })).toContainText('On figure');
+    await hideAllComments(alice);
     await expect(alice.locator('figure[data-rm-anchor=revenue-chart]')).toHaveAttribute('data-rm-commented', '');
 
     // Script-generated text isn't in the server's copy of the page: the
     // comment still lands, anchored to the whole document with the selection kept.
     await selectText(alice, 'Live total: 4.2m');
+    await alice.getByRole('button', { name: 'Comment', exact: true }).click();
     await expect(panel(alice).locator('[data-rm-quote-preview]')).toHaveText('Live total: 4.2m');
     await addComment(alice, 'Is this number live?');
-    await expect(panel(alice).locator('article', { hasText: 'Is this number live?' })).toContainText(
-      'selected “Live total: 4.2m”',
-    );
+    const live = await openThread(alice, 'Is this number live?');
+    await expect(live).toContainText('selected “Live total: 4.2m”');
 
     const axe = await new AxeBuilder({ page: alice }).withTags(WCAG).include('#rm-review-panel').analyze();
     expect(axe.violations).toEqual([]);
@@ -157,18 +210,22 @@ test.describe.serial('Document review — review links, anchored comments, the o
 
   test('an open-link reviewer names themselves once; group vs individual visibility holds', async ({ browser }) => {
     const bob = await reviewerPage(browser, links.open);
+    // An unnamed reviewer starts in the full list, where the name form is.
     await panel(bob).getByRole('textbox', { name: /^Your name/ }).fill('Bob');
     await panel(bob).getByRole('button', { name: 'Start reviewing' }).click();
+    // Named: the list closes by itself and the margin shows the cards.
+    await expect(panel(bob).getByRole('heading', { name: /^Review/ })).toBeHidden();
     await expect(panel(bob).getByText('Reviewing as')).toContainText('Bob');
     // Group links see each other: Alice's threads are here.
     await expect(panel(bob).getByText('What is the source for this?')).toBeVisible();
-    await addComment(bob, 'Looks good overall');
+    await commentFromList(bob, 'Looks good overall');
     // The name sticks across a reload (signed cookie, scoped to this link).
     await bob.reload();
     await expect(panel(bob).getByText('Reviewing as')).toContainText('Bob');
     await bob.context().close();
 
     const carol = await reviewerPage(browser, links.carol);
+    await showAllComments(carol);
     await expect(panel(carol).getByText('The owner may later share them with other reviewers.')).toBeVisible();
     await expect(panel(carol).getByText('What is the source for this?')).toHaveCount(0);
     await addComment(carol, 'Carol private note');
@@ -211,18 +268,19 @@ test.describe.serial('Document review — review links, anchored comments, the o
     await page.goto(`/reports/${docId}?preview=1`);
     await expect(panel(page)).toHaveCount(0);
     await page.getByRole('link', { name: 'Show comments' }).click();
-    await expect(panel(page)).toBeVisible();
+    await expect(panel(page)).toBeAttached();
+    await expect(pill(page)).toBeVisible();
     await expect(page.getByRole('link', { name: 'Hide comments' })).toBeVisible();
-    const thread = panel(page).locator('article', { hasText: 'What is the source for this?' });
+    const thread = await openThread(page, 'What is the source for this?');
     await thread.getByLabel(/^Reply to Alice/).fill('Finance deck, slide 4');
     await thread.getByRole('button', { name: 'Reply' }).click();
+    // The reply lands inside the card, which stays open.
     await expect(panel(page).getByText('Finance deck, slide 4')).toBeVisible();
+    await expect(thread).toHaveAttribute('data-rm-open', '');
 
-    await panel(page)
-      .locator('article', { hasText: 'What is the source for this?' })
-      .getByRole('button', { name: 'Resolve' })
-      .click();
+    await thread.getByRole('button', { name: 'Resolve' }).click();
     await expect(panel(page).getByRole('status')).toHaveText('Thread resolved.');
+    await showAllComments(page);
     await expect(panel(page).getByText('Resolved (1)')).toBeVisible();
   });
 
@@ -256,6 +314,131 @@ test.describe.serial('Document review — review links, anchored comments, the o
   });
 });
 
+// The margin layout (D67) on its own document — a long page, so a commented
+// passage sits well below the general cards that collect at the top of the
+// column. One signed-in owner (one login: the limiter is per IP) reviewing in
+// the preview overlay.
+test.describe.serial('Document review — comments beside the text (D67)', () => {
+  const filler = Array.from({ length: 10 }, (_, i) => `<p>Filler paragraph ${i + 1}. ${'Words fill the line. '.repeat(14)}</p>`).join('');
+  const LONG_HTML = `<h2>Margin layout</h2>${filler}<p>The alignment target sentence sits low on the page.</p><p>A second passage for the chord.</p>`;
+  let ctx: BrowserContext;
+  let owner: Page;
+
+  test.beforeAll(async ({ browser }) => {
+    ctx = await browser.newContext({
+      reducedMotion: 'reduce',
+      viewport: { width: 1280, height: 900 },
+      // Its own login bucket (SEC-2): this file already logs in a handful of times.
+      extraHTTPHeaders: { 'CF-Connecting-IP': '203.0.113.115' },
+    });
+    owner = await ctx.newPage();
+    await loginAsAdmin(owner);
+    await owner.goto('/admin/c/reports/new');
+    await owner.getByLabel(/^title/i).fill(`Margin ${RUN}`);
+    await owner.getByLabel(/^page/i).fill(LONG_HTML);
+    await owner.getByRole('button', { name: /Create Reports/i }).click();
+    await owner.waitForURL(/\/admin\/c\/reports\/doc_/);
+    await owner.goto(`/reports/${owner.url().split('/').pop()}?preview=1&review=1`);
+    await expect(pill(owner)).toBeVisible();
+  });
+  test.afterAll(async () => {
+    await ctx.close();
+  });
+
+  const passageTop = (page: Page) =>
+    page.evaluate(() => {
+      const hl = (CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights.get('rm-review');
+      const range = hl ? [...hl][0] : undefined;
+      return range ? range.getBoundingClientRect().top : null;
+    });
+
+  test('a card sits level with its passage, opened or not', async () => {
+    await commentOnSelection(owner, 'alignment target sentence', 'Is this the right target?');
+    const card = panel(owner).locator('article', { hasText: 'Is this the right target?' });
+    await expect.poll(() => passageTop(owner)).not.toBeNull();
+    const level = async () => Math.abs(((await card.boundingBox())?.y ?? 1e9) - ((await passageTop(owner)) ?? -1e9));
+    await expect.poll(level).toBeLessThanOrEqual(6);
+    await openThread(owner, 'Is this the right target?');
+    await expect.poll(level).toBeLessThanOrEqual(6);
+  });
+
+  test('no horizontal scrollbar at 1024px, in the margin layout or the full list', async () => {
+    await owner.setViewportSize({ width: 1024, height: 768 });
+    const overflow = () =>
+      owner.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    await expect.poll(overflow).toBeLessThanOrEqual(0);
+    await showAllComments(owner);
+    await expect.poll(overflow).toBeLessThanOrEqual(0);
+    // In the list the composer is always open: nothing to cancel.
+    await expect(panel(owner).getByRole('button', { name: 'Cancel' })).toBeHidden();
+    await expect(panel(owner).getByRole('button', { name: 'Close comments' })).toBeVisible();
+    // The list column sits in the strip the page reserves — over no article text.
+    const list = await panel(owner).boundingBox();
+    const article = await owner.locator('[data-rm-field="page"]').boundingBox();
+    expect(list!.x).toBeGreaterThanOrEqual(article!.x + article!.width - 1);
+    await hideAllComments(owner);
+    await owner.setViewportSize({ width: 1280, height: 900 });
+  });
+
+  test('axe: the margin layout with a card open, and the full list', async () => {
+    const sweep = async (label: string) => {
+      const axe = await new AxeBuilder({ page: owner }).withTags(WCAG).include('#rm-review-panel').analyze();
+      expect(axe.violations, `${label}: ${axe.violations.map((v) => v.id).join(',')}`).toEqual([]);
+    };
+    await openThread(owner, 'Is this the right target?');
+    await sweep('margin layout');
+    await showAllComments(owner);
+    await sweep('list layout');
+    await hideAllComments(owner);
+  });
+
+  test('keyboard only: Enter opens a card, Escape closes it and focus returns', async () => {
+    const card = panel(owner).locator('article', { hasText: 'Is this the right target?' });
+    // A hidden-while-open toggle: found by attribute, not role.
+    const summary = card.locator('[data-rm-summary]');
+    // The earlier tests left this card open: Escape inside it closes it.
+    await card.focus();
+    await owner.keyboard.press('Escape');
+    await summary.focus();
+    await expect(summary).toHaveAttribute('aria-expanded', 'false');
+    await owner.keyboard.press('Enter');
+    await expect(summary).toHaveAttribute('aria-expanded', 'true');
+    await expect(card.getByLabel(/^Reply to/)).toBeVisible();
+    await owner.keyboard.press('Escape');
+    await expect(summary).toHaveAttribute('aria-expanded', 'false');
+    await expect(summary).toBeFocused();
+  });
+
+  test('a reply posted inside an open card leaves it open', async () => {
+    const card = await openThread(owner, 'Is this the right target?');
+    await card.getByLabel(/^Reply to/).fill('Yes, that one.');
+    await card.getByRole('button', { name: 'Reply' }).click();
+    await expect(card.getByText('Yes, that one.')).toBeVisible();
+    await expect(card).toHaveAttribute('data-rm-open', '');
+    await expect(card.locator('[data-rm-summary]')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  test('Ctrl+Alt+M opens the composer for the selection; Cancel and Escape close it', async () => {
+    await selectText(owner, 'A second passage');
+    await expect(owner.getByRole('button', { name: 'Comment', exact: true })).toBeVisible();
+    await owner.keyboard.press('Control+Alt+KeyM');
+    const composer = panel(owner).locator('[data-rm-composer][data-rm-open]');
+    await expect(composer).toBeVisible();
+    await expect(composer.locator('[data-rm-quote-preview]')).toHaveText('A second passage');
+    await expect(composer.getByRole('textbox', { name: /^Comment/ })).toBeFocused();
+    await owner.keyboard.press('Escape');
+    await expect(composer).toHaveCount(0);
+    await expect(panel(owner).locator('[data-rm-anchor-input]')).toHaveValue('');
+
+    await selectText(owner, 'A second passage');
+    await expect(owner.getByRole('button', { name: 'Comment', exact: true })).toBeVisible();
+    await owner.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(composer).toBeVisible();
+    await composer.getByRole('button', { name: 'Cancel' }).click();
+    await expect(composer).toHaveCount(0);
+  });
+});
+
 // On a phone the panel flows after the article, so the sticky "Comments" button
 // is how a reviewer finds it. Its own report + link, independent of the
 // serial block above.
@@ -280,6 +463,9 @@ test.describe('Document review — narrow screens', () => {
     await expect(jump).toBeInViewport();
     await jump.click();
     await expect(reviewer.getByRole('textbox', { name: /^Your name/ })).toBeInViewport();
+    // Cancel and Close do nothing here: neither is shown.
+    await expect(reviewer.getByRole('button', { name: 'Close comments' })).toBeHidden();
+    await expect(reviewer.getByRole('button', { name: 'Cancel' })).toBeHidden();
     await ctx.close();
   });
 });
