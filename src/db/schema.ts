@@ -395,6 +395,15 @@ export const comments = sqliteTable(
     resolvedBy: text('resolved_by'),
     resolvedRevision: integer('resolved_revision'),
     resolvedAt: text('resolved_at'),
+    // Roots only — an optional agent request (D68): 'requested' | 'seen' |
+    // 'answered' (CHECK in migration), who asked and when, and which agent
+    // saw/answered it (display snapshot, like author_name).
+    agentState: text('agent_state'),
+    agentRequestedBy: text('agent_requested_by'),
+    agentRequestedAt: text('agent_requested_at'),
+    agentPrincipalId: text('agent_principal_id'),
+    agentName: text('agent_name'),
+    agentSeenAt: text('agent_seen_at'),
     createdAt: text('created_at').notNull(),
   },
   (t) => [

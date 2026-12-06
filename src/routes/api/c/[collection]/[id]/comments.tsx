@@ -9,7 +9,9 @@ import { nowIso } from '@/lib/now';
 const factory = createFactory<{ Bindings: Env }>();
 
 /** GET /api/c/:collection/:id/comments — the document's review threads (D55),
- *  roots with replies. `?status=open|resolved`, `?intent=<intent>` filter. */
+ *  roots with replies. `?status=open|resolved`, `?intent=<intent>`, `?requested=1` (asked of an
+ *  agent, not yet answered) filter. A read made with an API token marks
+ *  requested threads seen. */
 export const onRequestGet = factory.createHandlers(async (c) => {
   const now = nowIso();
   const status = c.req.query('status');
@@ -22,6 +24,7 @@ export const onRequestGet = factory.createHandlers(async (c) => {
     {
       status: status === 'open' || status === 'resolved' ? status : undefined,
       intent: (COMMENT_INTENTS as readonly string[]).includes(intent ?? '') ? (intent as CommentIntent) : undefined,
+      requested: c.req.query('requested') === '1' ? true : undefined,
     },
     now,
   );

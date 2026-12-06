@@ -23,6 +23,18 @@ export const COMMENT_INTENTS = ['must_fix', 'question', 'suggestion', 'nit', 'pr
 export type CommentIntent = (typeof COMMENT_INTENTS)[number];
 export type CommentVisibility = 'internal' | 'shared';
 export type ThreadStatus = 'open' | 'resolved';
+/** D68: an agent request on a thread root. Null on the record = never asked. */
+export type AgentRequestState = 'requested' | 'seen' | 'answered';
+
+export interface AgentRequest {
+  readonly state: AgentRequestState;
+  readonly requestedBy: string | null;
+  readonly requestedAt: string | null;
+  readonly principalId: string | null;
+  /** Display snapshot of the agent that saw/answered it. */
+  readonly name: string | null;
+  readonly seenAt: string | null;
+}
 
 export type CommentAuthor =
   | { readonly kind: 'principal'; readonly principalId: string; readonly name: string }
@@ -55,6 +67,8 @@ export interface CommentRecord {
   readonly resolvedBy: string | null;
   readonly resolvedRevision: number | null;
   readonly resolvedAt: string | null;
+  /** Roots only; null when no agent was ever asked (D68). */
+  readonly agent: AgentRequest | null;
   readonly createdAt: string;
 }
 
@@ -107,6 +121,16 @@ function toDomain({ c, reviewerGrantId, linkMode }: CommentRow): CommentRecord {
     resolvedBy: c.resolvedBy,
     resolvedRevision: c.resolvedRevision,
     resolvedAt: c.resolvedAt,
+    agent: c.agentState
+      ? {
+          state: c.agentState as AgentRequestState,
+          requestedBy: c.agentRequestedBy,
+          requestedAt: c.agentRequestedAt,
+          principalId: c.agentPrincipalId,
+          name: c.agentName,
+          seenAt: c.agentSeenAt,
+        }
+      : null,
     createdAt: c.createdAt,
   };
 }
@@ -153,9 +177,12 @@ export interface NewComment {
   readonly intent: CommentIntent | null;
   readonly now: string;
   readonly event: EventInput;
+  /** A new root created already asking an agent (D68) — with its own event. */
+  readonly agentRequest?: { readonly requestedBy: string; readonly at: string };
+  readonly agentEvent?: EventInput;
 }
 
-/** Insert one comment and its outbox event atomically. Returns the new id. */
+/** Insert one comment and its outbox event(s) atomically. Returns the new id. */
 export async function insertComment(db: Database, input: NewComment, _grant: Grant): Promise<string> {
   const id = newId('comment');
   const isRoot = input.threadId === null;
@@ -175,9 +202,17 @@ export async function insertComment(db: Database, input: NewComment, _grant: Gra
       body: input.body,
       intent: input.intent,
       status: isRoot ? 'open' : null,
+      ...(isRoot && input.agentRequest
+        ? {
+            agentState: 'requested',
+            agentRequestedBy: input.agentRequest.requestedBy,
+            agentRequestedAt: input.agentRequest.at,
+          }
+        : {}),
       createdAt: input.now,
     }),
     eventInsert(db, input.event),
+    ...(input.agentEvent ? [eventInsert(db, input.agentEvent)] : []),
   ] as Batch);
   return id;
 }
@@ -203,6 +238,80 @@ export async function setThreadStatus(
       .where(and(eq(comments.id, rootId), isNull(comments.threadId))),
     eventInsert(db, event),
   ] as Batch);
+}
+
+/** Ask (input) or cancel (null) an agent on a thread root (D68). Asking sets
+ *  `requested` and clears any earlier agent id/name/seen time; cancelling clears
+ *  every agent column. The outbox event, when given, rides in the same batch. */
+export async function setAgentRequest(
+  db: Database,
+  rootId: string,
+  input: { readonly requestedBy: string; readonly at: string } | null,
+  event: EventInput | null,
+  _grant: Grant,
+): Promise<void> {
+  const values = input
+    ? {
+        agentState: 'requested',
+        agentRequestedBy: input.requestedBy,
+        agentRequestedAt: input.at,
+        agentPrincipalId: null,
+        agentName: null,
+        agentSeenAt: null,
+      }
+    : {
+        agentState: null,
+        agentRequestedBy: null,
+        agentRequestedAt: null,
+        agentPrincipalId: null,
+        agentName: null,
+        agentSeenAt: null,
+      };
+  const update = db
+    .update(comments)
+    .set(values)
+    .where(and(eq(comments.id, rootId), isNull(comments.threadId)));
+  await db.batch((event ? [update, eventInsert(db, event)] : [update]) as Batch);
+}
+
+/** An agent replied to or resolved the thread: `requested`/`seen` → `answered`. */
+export async function setAgentAnswered(
+  db: Database,
+  rootId: string,
+  agent: { readonly principalId: string; readonly name: string },
+  _grant: Grant,
+): Promise<void> {
+  await db
+    .update(comments)
+    .set({ agentState: 'answered', agentPrincipalId: agent.principalId, agentName: agent.name })
+    .where(
+      and(
+        eq(comments.id, rootId),
+        isNull(comments.threadId),
+        inArray(comments.agentState, ['requested', 'seen']),
+      ),
+    );
+}
+
+/** An agent read the document's threads: every open `requested` root becomes
+ *  `seen` by that agent, in one UPDATE. */
+export async function markRequestedSeen(
+  db: Database,
+  documentId: string,
+  agent: { readonly principalId: string; readonly name: string },
+  at: string,
+): Promise<void> {
+  await db
+    .update(comments)
+    .set({ agentState: 'seen', agentPrincipalId: agent.principalId, agentName: agent.name, agentSeenAt: at })
+    .where(
+      and(
+        eq(comments.documentId, documentId),
+        isNull(comments.threadId),
+        eq(comments.status, 'open'),
+        eq(comments.agentState, 'requested'),
+      ),
+    );
 }
 
 /** Delete a comment; deleting a root cascades its replies (FK). */

@@ -19,6 +19,7 @@ function root(id: string, anchor: Anchor | null, anchorStatus: AnchorStatus | nu
     resolvedBy: null,
     resolvedRevision: null,
     resolvedAt: null,
+    agent: null,
     createdAt: '2026-12-01T00:00:00.000Z',
   };
 }

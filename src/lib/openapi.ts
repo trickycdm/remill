@@ -48,8 +48,19 @@ function commentPaths(slug: string, tag: string): Record<string, unknown> {
         parameters: [
           { name: 'status', in: 'query', schema: { type: 'string', enum: ['open', 'resolved'] } },
           { name: 'intent', in: 'query', schema: { type: 'string', enum: [...COMMENT_INTENTS] } },
+          {
+            name: 'requested',
+            in: 'query',
+            description: 'Set to 1 for only threads a person asked an agent to handle and that are not yet answered.',
+            schema: { type: 'string', enum: ['1'] },
+          },
         ],
-        responses: { '200': { description: 'Threads visible to the caller' } },
+        responses: {
+          '200': {
+            description:
+              'Threads visible to the caller. Each root carries `agent`: null, or {state: requested|seen|answered, requestedBy, requestedAt, principalId, name, seenAt}. A read made with an API token moves `requested` roots to `seen`. Asking is done by a signed-in person in the review view, not over the API.',
+          },
+        },
       },
       post: {
         tags: [tag],

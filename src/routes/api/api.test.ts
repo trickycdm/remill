@@ -5,6 +5,7 @@ import { getDb, type Database } from '@/db/client';
 import { seedRoles, makePrincipal } from '@/test/access';
 import * as collectionsService from '@/services/collections';
 import * as access from '@/services/access';
+import * as comments from '@/services/comments';
 import type { Principal } from '@/access';
 import type { CollectionDefinition } from '@/fields/types';
 
@@ -239,6 +240,38 @@ describe('REST API — integration through the Hono app', () => {
 
     const denied = await req(base, { headers: auth(readerToken) });
     expect(denied.status).toBe(403);
+  });
+
+  it('D68: ?requested=1 lists threads asked of an agent, and carries their agent state', async () => {
+    await collectionsService.createCollection(
+      db,
+      admin,
+      {
+        slug: 'reports',
+        name: 'Reports',
+        shape: 'collection',
+        fields: [
+          { key: 'title', type: 'text', required: true },
+          { key: 'page', type: 'html' },
+        ],
+      },
+      NOW,
+    );
+    const json = { 'Content-Type': 'application/json' };
+    const doc = await req('/api/c/reports', {
+      method: 'POST',
+      headers: { ...auth(adminToken), ...json },
+      body: JSON.stringify({ title: 'Q3', page: '<p>Revenue grew 12% in Q3.</p>' }),
+    });
+    const base = `/api/c/reports/${doc.json.data.id}/comments`;
+    const made = await req(base, { method: 'POST', headers: { ...auth(adminToken), ...json }, body: JSON.stringify({ body: 'Tighten' }) });
+    const threadId = made.json.data.root.id;
+    await req(base, { method: 'POST', headers: { ...auth(adminToken), ...json }, body: JSON.stringify({ body: 'Other' }) });
+
+    await comments.requestAgent(db, admin, 'reports', doc.json.data.id, threadId, true, NOW);
+    const filtered = await req(`${base}?requested=1`, { headers: auth(adminToken) });
+    expect(filtered.json.data.map((t: { root: { id: string } }) => t.root.id)).toEqual([threadId]);
+    expect(filtered.json.data[0].root.agent).toMatchObject({ state: 'requested' });
   });
 
   it('D50: POST /api/c/:collection/:id/visibility sets visibility; document JSON carries it; gated to publish', async () => {
