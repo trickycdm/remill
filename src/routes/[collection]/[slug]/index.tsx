@@ -31,6 +31,7 @@ import { inlinePageHtml, prepareInlineDocument } from '@/lib/inline/document';
 import { pageFieldOf } from '@/lib/page-field';
 import { usePagePolicy } from '@/middleware/security-headers';
 import { Button } from '@/components/ui';
+import { PageEditActions, PageEditNotice } from '@/components/viewer/page-edit';
 
 const factory = createFactory<{ Bindings: Env }>();
 
@@ -54,6 +55,11 @@ const factory = createFactory<{ Bindings: Env }>();
  * page. Backlinks in preview use the same session principal (one principal per
  * request), so they may include referrers from other drafts the live page
  * won't show — useful to an author, and simpler than a split-principal read.
+ *
+ * Editing in place (D69): on an inline page, `?preview=1&edit=1` is edit mode
+ * for a session principal who may update — the same render the admin viewer
+ * gives at `view?edit=1`, saving to the same session endpoint. `?edit=1`
+ * without `?preview=1` does nothing.
  */
 export const onRequestGet = factory.createHandlers(async (c) => {
   const db = getDb(c.env.DB);
@@ -127,7 +133,20 @@ export const onRequestGet = factory.createHandlers(async (c) => {
       usePagePolicy(c);
       c.header('Cache-Control', 'no-store');
       const field = pageFieldOf(def) ?? '';
-      const reviewing = preview && c.req.query('review') != null;
+      // In-place text editing (D69): preview only, for someone who may update
+      // (a non-auditing probe). It replaces review mode — the two never mix.
+      const here = `${requestUrl.pathname}?preview=1`;
+      const canUpdate =
+        preview &&
+        (await canAuthorize(
+          db,
+          principal,
+          'update',
+          { collection, documentId: doc.id, status: doc.status, createdBy: doc.createdBy ?? undefined },
+          now,
+        ));
+      const editing = canUpdate && c.req.query('edit') != null;
+      const reviewing = preview && !editing && c.req.query('review') != null;
       let panel: unknown = null;
       if (reviewing) {
         try {
@@ -138,13 +157,13 @@ export const onRequestGet = factory.createHandlers(async (c) => {
       }
       const canReview =
         preview &&
+        !editing &&
         (panel !== null ||
           (!reviewing && (await canAuthorize(db, principal, 'comment', { collection, documentId: doc.id }, now))));
-      const here = `${requestUrl.pathname}?preview=1`;
       return c.render(
         <ViewerShell
           title={titleOf(def, doc)}
-          inline={{ page: prepareInlineDocument(inlineHtml), field }}
+          inline={{ page: prepareInlineDocument(inlineHtml, editing ? { mode: 'edit' } : undefined), field }}
           home={
             preview
               ? { href: `/admin/c/${collection}`, label: `Back to ${def.name}` }
@@ -152,22 +171,31 @@ export const onRequestGet = factory.createHandlers(async (c) => {
           }
           visibility={preview ? effectiveVisibility(def, doc) : undefined}
           actions={
-            preview ? (
+            editing ? (
+              <PageEditActions doneHref={here} sourceHref={`/admin/c/${collection}/${doc.id}`} />
+            ) : preview ? (
               <>
                 {canReview ? (
                   <Button href={panel ? here : `${here}&review=1`} variant="ghost" size="sm">
                     {panel ? 'Hide comments' : 'Comments'}
                   </Button>
                 ) : null}
-                <Button href={`/admin/c/${collection}/${doc.id}`} variant="secondary" size="sm">
+                <Button
+                  href={canUpdate ? `${here}&edit=1` : `/admin/c/${collection}/${doc.id}`}
+                  variant="secondary"
+                  size="sm"
+                >
                   Edit
                 </Button>
               </>
             ) : undefined
           }
+          notice={editing ? <PageEditNotice /> : undefined}
+          editing={editing ? { revision: doc.revision, saveUrl: `/admin/c/${collection}/${doc.id}/text` } : undefined}
           review={panel ? { panel, field } : undefined}
         >
           {panel ? <Script src="/src/client/review.ts" /> : null}
+          {editing ? <Script src="/src/client/page-edit.ts" /> : null}
         </ViewerShell>,
         head,
       );

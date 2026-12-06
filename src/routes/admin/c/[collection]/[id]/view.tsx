@@ -24,6 +24,7 @@ import { getSettings } from '@/services/settings';
 import { getShareOverview, canSeeSharing } from '@/services/sharing';
 import { resolveBaseUrl } from '@/lib/base-url';
 import { ShareDrawer, SHARE_DRAWER_ID } from '@/components/admin/share-drawer';
+import { PageEditActions, PageEditNotice } from '@/components/viewer/page-edit';
 import { VersionsDrawer, RestoreForm, VERSIONS_DRAWER_ID } from '@/components/viewer/versions-drawer';
 
 const factory = createFactory<{ Bindings: Env }>();
@@ -31,7 +32,9 @@ const factory = createFactory<{ Bindings: Env }>();
 /** GET /admin/c/:collection/:id/view — the read-only detail view (C2): the same
  *  DocumentView the public page renders, on the admin surface (admin-routed
  *  links, drafts visible to those who may read them). A frame- or inline-mode
- *  collection (D60/D63) gets the viewer shell instead. */
+ *  collection (D60/D63) gets the viewer shell instead. On an inline page,
+ *  `?edit=1` is edit mode (D69) for someone who may update: the page without
+ *  its scripts, its text editable in place. */
 export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
   const user = getUser(c);
   const db = getDb(c.env.DB);
@@ -77,8 +80,11 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
     // located against the live text.
     const field = pageFieldOf(def);
     const view = `/admin/c/${slug}/${id}/view`;
+    // In-place text editing (D69): inline pages only, current version only,
+    // for someone who may update. It replaces review mode — never both.
+    const editing = canUpdate && !past && inline && c.req.query('edit') != null;
     let panel: unknown = null;
-    if (!past && field && c.req.query('review') != null) {
+    if (!past && !editing && field && c.req.query('review') != null) {
       try {
         panel = await principalPanel(db, principal, slug, id, now);
       } catch (e) {
@@ -86,7 +92,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
       }
     }
     const canReview =
-      !past && field && (panel !== null || (await canAuthorize(db, principal, 'comment', resource, now)));
+      !past && !editing && field && (panel !== null || (await canAuthorize(db, principal, 'comment', resource, now)));
 
     // A past revision whose page field was empty shows the current page.
     const inlineHtml = inline
@@ -99,7 +105,12 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
       <ViewerShell
         title={title}
         {...(inlineHtml !== null
-          ? { inline: { page: prepareInlineDocument(inlineHtml), field: field ?? '' } }
+          ? {
+              inline: {
+                page: prepareInlineDocument(inlineHtml, editing ? { mode: 'edit' } : undefined),
+                field: field ?? '',
+              },
+            }
           : { frameSrc: await mintFrameSrc(c.env.SESSION_SECRET, principal, doc.id, now, past ? viewing : 0) })}
         home={{ href: `/admin/c/${slug}`, label: `Back to ${def.name}` }}
         visibility={effectiveVisibility(def, doc)}
@@ -110,7 +121,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
                 Share
               </Button>
             ) : null}
-            {canReview ? (
+            {canReview && !editing ? (
               <Button href={panel ? view : `${view}?review=1`} variant="ghost" size="sm">
                 {panel ? 'Hide comments' : 'Comments'}
               </Button>
@@ -127,15 +138,19 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
             >
               Download
             </Button>
-            {canUpdate ? (
-              <Button href={`/admin/c/${slug}/${id}`} variant="ghost" size="sm">
+            {editing ? (
+              <PageEditActions doneHref={view} sourceHref={`/admin/c/${slug}/${id}`} />
+            ) : canUpdate ? (
+              <Button href={inline && !past ? `${view}?edit=1` : `/admin/c/${slug}/${id}`} variant="ghost" size="sm">
                 Edit
               </Button>
             ) : null}
           </>
         }
         notice={
-          past ? (
+          editing ? (
+            <PageEditNotice />
+          ) : past ? (
             <div
               role="status"
               class="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border bg-warning-soft px-4 py-2 text-sm text-warning"
@@ -152,9 +167,11 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
             </div>
           ) : undefined
         }
+        editing={editing ? { revision: doc.revision, saveUrl: `/admin/c/${slug}/${id}/text` } : undefined}
         review={panel && field ? { panel, field } : undefined}
       >
         {panel ? <Script src="/src/client/review.ts" /> : null}
+        {editing ? <Script src="/src/client/page-edit.ts" /> : null}
         {canSeeSharing(overview) ? (
           <ShareDrawer
             slug={slug}

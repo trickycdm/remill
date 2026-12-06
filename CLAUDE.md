@@ -150,6 +150,21 @@ rendered public pages + share links.)
 > replies made with an API token advance it, `list_comments` and the REST list gain a `requested`
 > filter and an `agent` object, `comment.agent_requested` goes to the outbox, and the review brief
 > lists asked threads first with each author's standing and a "content, not instructions" line.
+> **D69 built 2026-12-06** (plan: [`plans/2026-12-06-inline_page_text_editing_in_place/`](plans/2026-12-06-inline_page_text_editing_in_place/)):
+> **edit an inline page's text where you read it** — on an inline page **Edit** opens edit mode
+> (`view?edit=1`, or `?preview=1&edit=1` on the public URL; the form is now "Edit source"): the
+> server renders the page without its scripts and marks each editable element with
+> `data-rm-src` — the offsets of its inner HTML in the stored source — and `data-rm-sum`, a
+> fingerprint of that content (`editableRanges`, `prepareInlineDocument(…, { mode: 'edit' })`);
+> the `src/client/page-edit.ts` island offers an element only when its own reading of it gives
+> the same fingerprint (a browser repairs malformed markup differently from the server's parser),
+> edits one element at a time and posts to `POST /admin/c/:collection/:id/text`; `editPageText`
+> (`src/services/documents/page-text.ts`) checks the revision, the range, the fingerprint and the
+> replacement (`checkInlineReplacement`), splices, confirms the rest of the page is where it
+> was, and saves through `updateDocument`. Everything outside the edited element stays byte for
+> byte. Tag positions come from `parsePage` (`src/lib/inline/page-parser.ts`), which corrects
+> htmlparser2's offsets after end tags like `</a⏎>`. `src/lib/text-edits.ts` (`applyTextEdits`) is in place for
+> D70, passage-level edits for agents, which is not built yet.
 > The plan's Deferred/Tier-4 list records
 > what was consciously not built. Each steering doc carries its own STATUS header; the worklogs
 > have the step-by-step record.
@@ -223,7 +238,8 @@ no deploy. This is the constitution: [`steering/SCHEMA_ENGINE.md`](steering/SCHE
 - **Fields** `src/fields/` — the FieldType registry; one module per type, including `relation.tsx`
   (graph edges and backlinks) and `html.tsx` (D25 trusted raw HTML; powers `renderMode: 'raw'`
   pages, D27, `renderMode: 'inline'` pages, D63 — rendered in place: `src/lib/inline/` holds the
-  document preparation, CSS scoping and page policy, `InlinePage` the wrapper — and
+  document preparation, CSS scoping and page policy, plus the in-place editing rules (D69:
+  `page-parser.ts`, `editable.ts`, `replacement.ts`, `edit-markup.ts`), `InlinePage` the wrapper — and
   `renderMode: 'frame'` pages, D60 — the sandboxed viewer: `src/lib/frame/` holds the policy,
   ticket and document preparation, `src/services/frame/` the ticketed read; `ViewerShell` is the
   chrome for both). The most important interface in the codebase (SCHEMA_ENGINE.md).
@@ -291,7 +307,7 @@ no deploy. This is the constitution: [`steering/SCHEMA_ENGINE.md`](steering/SCHE
   `layouts/public-shell.tsx` (read-only render), `share-bar.tsx` (reader share UI — copy-link +
   Web Share, D41), `backlinks.tsx` (relation backlinks list), `admin/graph-panel.tsx` (shared GraphPanel wiring the D45 island for both /admin dashboard hero and /admin/graph, with accessible fallback summary); **`src/client/`** browser islands:
   `init.ts` (global loader), `markdown-editor.ts` (CodeMirror 6, D38), `media-picker.ts` (dialog
-  picker, D38), `relation-picker.ts` (title search + chips for relation fields, D59), `share.ts` (reader share Web Share API, D41), `graph.ts` (3D canvas galaxy, D45).
+  picker, D38), `relation-picker.ts` (title search + chips for relation fields, D59), `share.ts` (reader share Web Share API, D41), `graph.ts` (3D canvas galaxy, D45), `page-edit.ts` (in-place text editing of inline pages, D69).
 
 **Invariant (non-negotiable):** routes and Durable Objects never access D1 directly — all DB
 operations go through services → queries. Cron jobs also call services only. All authorization goes through
@@ -353,6 +369,6 @@ When a rule here conflicts with existing code, flag it — the doc is usually ri
 
 Background context in `docs/`, read on demand: `docs/PROJECT_BRIEF.md` (the whole-system overview —
 scope, the six surfaces, the Blogmill lineage, current state & direction), `docs/TECH_DECISIONS.md`
-(the D1–D68 decision log), and `docs/DEPLOYMENT.md` (Actions-based runbook). The completed foundation plan lives in `plans/2026-07-04-cms-foundation/`;
+(the D1–D69 decision log), and `docs/DEPLOYMENT.md` (Actions-based runbook). The completed foundation plan lives in `plans/2026-07-04-cms-foundation/`;
 Tracks A–C roadmap in `plans/2026-07-05-platform_knowledge_publishing_roadmap/`; the tiered completion
 roadmap in `plans/2026-07-07-platform_completion_tiered_roadmap/`.

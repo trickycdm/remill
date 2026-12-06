@@ -210,6 +210,7 @@ things Datastar genuinely can't express:
 | Markdown editing | island — CodeMirror 6 (`src/client/markdown-editor.ts`, D38) |
 | Media browsing/upload in the editor | island — media picker (`src/client/media-picker.ts`, D38 — supersedes D12/Uppy) |
 | Picking related documents by title (combobox + chips) | island — relation picker (`src/client/relation-picker.ts`, D59) |
+| Editing an inline page's text in the rendered page (`contenteditable`, caret, selection) | island — page edit (`src/client/page-edit.ts`, D69). It saves with `fetch` + JSON to a session route, so that route checks `Origin` itself: `assertSameOrigin` (`src/lib/same-origin.ts`), as the passkey routes do |
 | Slow server-rendered section behind a skeleton | island — lazy-fragment (below) |
 
 **Gotcha — `@get` on a load-fragment can loop into a full-page reload.** Using Datastar's

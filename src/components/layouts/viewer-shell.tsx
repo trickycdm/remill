@@ -40,6 +40,7 @@ export function ViewerShell({
   actions,
   notice,
   review,
+  editing,
   children,
 }: {
   title: string;
@@ -59,6 +60,11 @@ export function ViewerShell({
    *  laid out beside the frame, and the page field the frame's text belongs
    *  to. The caller also renders the review island's `<Script>`. */
   review?: { readonly panel: unknown; readonly field: string };
+  /** Edit mode (D69, inline layout only): marks `<main>` so the page-edit
+   *  island can find the page's current revision, where to save a text edit,
+   *  and which field the edits belong to. The caller renders the island's
+   *  `<Script>` and prepares the document with `mode: 'edit'`. */
+  editing?: { readonly revision: number; readonly saveUrl: string };
   /** Drawers and dialogs the actions open. */
   children?: unknown;
 }) {
@@ -108,7 +114,14 @@ export function ViewerShell({
             Reviewing, the comment cards sit in a column beside the page
             on wide screens (body.rm-review-margin, set by the island) and
             the panel follows it on narrow ones. */}
-        <main id="main-content" class="bg-white">
+        <main
+          id="main-content"
+          class="bg-white"
+          data-rm-editing={editing ? '' : undefined}
+          data-rm-revision={editing?.revision}
+          data-rm-edit-url={editing?.saveUrl}
+          data-rm-edit-field={editing ? inline.field : undefined}
+        >
           <InlinePage page={inline.page} field={inline.field} />
           {review?.panel}
         </main>
