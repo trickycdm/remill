@@ -326,6 +326,12 @@
   outline-color: var(--color-pop);
 }
 
+/* "View all" is part of the margin layout's header row only; as the narrow-screen
+   pill, or a plain jump link without JavaScript, the control is just "Comments (n)". */
+[data-rm-jump-all] {
+  display: none;
+}
+
 /* Cancel and Close do something only in the margin / list layouts; the
    Button's own display utility would otherwise win over a `hidden` class. */
 [data-rm-cancel],
@@ -341,6 +347,8 @@
      rm-review-sheet    <1024px: the panel is a bottom sheet, closed until asked
      rm-review-list     with either: "All comments" — the panel as a side list
                         (margin) or the open sheet (sheet)
+     rm-review-inline   an inline page in the viewer: the panel is a rail under the
+                        shell bar (padding on #main-content, not on <body>)
      rm-review-framed   the text is in a sandboxed iframe: the column is the
                         iframe's flex sibling, and there are no markers
      rm-review-focus /  with the open sheet only: show one thread's cards, or the
@@ -368,39 +376,57 @@
   body.rm-review-margin:not(.rm-review-list) {
     .rm-review-panel [data-rm-header],
     .rm-review-panel [data-rm-name-form],
-    .rm-review-panel [data-rm-empty],
     .rm-review-panel [data-rm-resolved],
     [data-rm-composer]:not([data-rm-open]) {
       display: none;
     }
 
-    /* The pill becomes the column's header: a quiet text control on the page
-       background, so cards scroll UNDER a clean strip, not a floating button. */
+    /* The "Comments (n)" control becomes the column's header row: the label and
+       the open count at the left, "View all" at the right, a hairline below. A
+       quiet row on the page background, so cards scroll UNDER it. */
     .rm-review-panel [data-rm-jump] {
       position: sticky;
-      top: 0;
+      top: var(--rm-shell-top, 0px);
       right: auto;
       bottom: auto;
       left: auto;
       z-index: 30;
       display: flex;
-      justify-content: flex-end;
+      align-items: baseline;
+      gap: 0.375rem;
       width: 100%;
       padding: 0.5rem 0;
       border-radius: 0;
+      border-bottom: 1px solid var(--color-border);
       box-shadow: none;
       background: var(--color-canvas);
-      color: var(--color-accent-text);
+      color: var(--color-ink);
       font-size: 0.875rem;
       font-weight: 500;
     }
-    .rm-review-panel [data-rm-jump]:hover {
+    .rm-review-panel [data-rm-jump-count] {
+      color: var(--color-ink-muted);
+      font-weight: 400;
+    }
+    .rm-review-panel [data-rm-jump-all] {
+      display: inline;
+      margin-left: auto;
+      color: var(--color-accent-text);
+    }
+    .rm-review-panel [data-rm-jump]:hover [data-rm-jump-all] {
       text-decoration: underline;
       text-underline-offset: 4px;
     }
     .rm-review-panel [data-rm-jump]:focus-visible {
       outline: 2px solid var(--color-ring);
       outline-offset: -2px;
+    }
+    /* With no comments, one quiet line says how to start; not beside an open composer. */
+    .rm-review-panel [data-rm-empty] {
+      padding: 0.75rem 0;
+    }
+    .rm-review-panel:has([data-rm-composer][data-rm-open]) [data-rm-empty] {
+      display: none;
     }
 
     /* The island sets each card's top. */
@@ -532,6 +558,47 @@
     box-shadow: var(--shadow-md);
   }
 
+  /* ── The inline viewer (an inline page: the document is the viewer's own page) ──
+     The shell bar keeps the full width and the panel is a RAIL: the page makes
+     room with padding on #main-content, not on <body>, and the rail is shell
+     chrome (surface background, a clean edge) under the sticky bar. The island
+     sets --rm-shell-top to the bar's height. */
+  body.rm-review-margin.rm-review-inline {
+    padding-right: 0;
+  }
+  body.rm-review-margin.rm-review-inline #main-content {
+    padding-right: 20rem;
+    min-height: calc(100dvh - var(--rm-shell-top, 3rem));
+  }
+  body.rm-review-margin.rm-review-inline .rm-review-panel {
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: auto;
+    width: 20rem;
+    margin: 0;
+    border-left: 1px solid var(--color-border);
+    background: var(--color-surface);
+    z-index: 20;
+  }
+  body.rm-review-margin.rm-review-inline:not(.rm-review-list) {
+    [data-rm-thread][data-rm-status='open'],
+    [data-rm-composer][data-rm-open] {
+      left: 1rem;
+      right: 1rem;
+    }
+    .rm-review-panel [data-rm-jump] {
+      padding-inline: 1rem;
+      background: var(--color-surface);
+    }
+    .rm-review-panel [data-rm-empty] {
+      padding-inline: 1rem;
+    }
+    [data-rm-flash] {
+      left: calc((100% - 20rem) / 2);
+    }
+  }
+
   /* ── "All comments": the panel as a fixed list beside the text ── */
   body.rm-review-margin.rm-review-list .rm-review-panel {
     position: fixed;
@@ -546,6 +613,11 @@
     border-left: 1px solid var(--color-border);
     background: var(--color-surface);
     z-index: 40;
+  }
+  /* In the inline viewer the list sits under the shell bar, never over it. */
+  body.rm-review-margin.rm-review-list.rm-review-inline .rm-review-panel {
+    top: var(--rm-shell-top, 0px);
+    z-index: 20;
   }
 
   /* ── Framed pages: the same column, as the iframe's flex sibling ──
@@ -575,6 +647,9 @@
     .rm-review-panel [data-rm-jump] {
       padding-inline: 0.75rem;
       background: var(--color-surface);
+    }
+    .rm-review-panel [data-rm-empty] {
+      padding-inline: 0.75rem;
     }
   }
   body.rm-review-framed.rm-review-margin.rm-review-list .rm-review-panel {

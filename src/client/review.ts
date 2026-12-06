@@ -375,6 +375,8 @@ function mount(panelId: string): void {
   /** A framed card keeps the place it had when it opened: later `positions`
    *  messages (untrusted) must not slide it from under the pointer. */
   let frozen: { id: string; top: number } | null = null;
+  /** Where the open item was last fitted into the window (see `fitTop`). */
+  let fitMemo: { id: string; desired: number; height: number; top: number } | null = null;
   /** Actions on the panel are inert for a moment after a FRAME message opened
    *  something — see `guardActions`. */
   let guardUntil = 0;
@@ -551,6 +553,12 @@ function mount(panelId: string): void {
     if (!p) return;
     const cards = [...p.querySelectorAll<HTMLElement>('[data-rm-thread][data-rm-status=open]')];
     const composer = composerEl();
+    // The inline viewer's shell bar is sticky: the rail's header, the list and
+    // the fit-in-view maths all sit below it.
+    const inline = body.classList.contains('rm-review-inline');
+    const bar = inline ? document.querySelector<HTMLElement>('[data-rm-shell-bar]') : null;
+    const shellTop = bar ? bar.offsetHeight : 0;
+    if (inline) body.style.setProperty('--rm-shell-top', `${shellTop}px`);
     if (isSheet() && !framed) renderMarkers(main);
     else removeMarkers();
     if (!inMargin()) {
@@ -604,6 +612,27 @@ function mount(panelId: string): void {
     }
     const clampTop = (top: number, height: number) =>
       Math.min(Math.max(top, minTop), Math.max(minTop, maxBottom - height));
+    // An item that opens (or grows) near the bottom of the window is shifted up
+    // so that it fits — once, when it opens or resizes, NOT on every scroll:
+    // afterwards it scrolls with the page, level with its passage.
+    const fitTop = (id: string, desired: number, height: number): number => {
+      if (framed) return desired;
+      const memo = fitMemo;
+      if (memo && memo.id === id && Math.abs(memo.desired - desired) < 1 && Math.abs(memo.height - height) < 1) {
+        return memo.top;
+      }
+      // Only when the item is in view where it would sit; a passage the reader
+      // has yet to be scrolled to keeps its place (reveal scrolls to it).
+      const atViewport = desired + panelRect.top;
+      let top = desired;
+      if (atViewport >= shellTop && atViewport < window.innerHeight) {
+        const lowest = window.innerHeight - panelRect.top - height - 16;
+        const highest = shellTop + (header?.offsetHeight ?? 0) + 8 - panelRect.top;
+        top = Math.max(Math.min(desired, lowest), highest, minTop);
+      }
+      fitMemo = { id, desired, height, top };
+      return top;
+    };
     const items: StackItem[] = [];
     for (const el of cards) {
       const id = el.getAttribute('data-rm-thread')!;
@@ -618,6 +647,7 @@ function mount(panelId: string): void {
         top = frozen && frozen.id === id ? frozen.top : top;
         top = clampTop(top, el.offsetHeight);
       }
+      if (!framed && id === activeId) top = fitTop(id, top, el.offsetHeight);
       items.push({ id, top, height: el.offsetHeight });
     }
     const composerOpen = !!composer && activeId === 'composer' && composerTop !== null;
@@ -625,7 +655,7 @@ function mount(panelId: string): void {
       const top = composerTop - window.scrollY - panelRect.top;
       items.push({
         id: 'composer',
-        top: frameBox ? clampTop(top, composer.offsetHeight) : top,
+        top: frameBox ? clampTop(top, composer.offsetHeight) : fitTop('composer', top, composer.offsetHeight),
         height: composer.offsetHeight,
       });
     }
@@ -673,7 +703,10 @@ function mount(panelId: string): void {
     }
     if (!framed && main) {
       // A card ending below the document must not run past the footer.
-      main.style.minHeight = lowest > 0 ? `${Math.ceil(lowest)}px` : '';
+      // (The inline viewer's rail also reaches the bottom of a short page.)
+      const floor = inline ? window.innerHeight - shellTop : 0;
+      const wanted = Math.max(lowest, floor);
+      main.style.minHeight = wanted > 0 ? `${Math.ceil(wanted)}px` : '';
     }
   }
 
@@ -1283,6 +1316,8 @@ function mount(panelId: string): void {
   // ── Start ───────────────────────────────────────────────────────────────
   {
     if (framed) body.classList.add('rm-review-framed');
+    // An inline page is the viewer's own page: its panel is a rail under the bar.
+    else if (document.querySelector('#main-content .rm-page')) body.classList.add('rm-review-inline');
     const wide = window.matchMedia('(min-width: 1024px)');
     const modeOf = (matches: boolean) => (matches ? 'margin' : 'sheet');
     setLayout(modeOf(wide.matches));

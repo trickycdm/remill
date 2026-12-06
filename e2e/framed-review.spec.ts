@@ -65,7 +65,7 @@ const highlightsIn = (frame: FrameLocator) =>
           ?.size ?? 0,
     );
 
-const pill = (page: Page) => panel(page).getByRole('button', { name: /^Comments \(\d+\)$/ });
+const pill = (page: Page) => panel(page).getByRole('button', { name: /^Comments \(\d+\)/ });
 const heading = (page: Page) => panel(page).getByRole('heading', { name: /^Review/ });
 
 /** The full list ("All comments"): whole-document and figure comments are made there. */
