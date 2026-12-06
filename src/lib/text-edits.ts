@@ -1,3 +1,9 @@
+/** The most edits one save may carry. */
+export const MAX_TEXT_EDITS = 50;
+
+/** The field types whose stored value is a string an edit can search. */
+export const TEXT_EDIT_FIELD_TYPES: ReadonlySet<string> = new Set(['html', 'markdown', 'text']);
+
 /** One exact-text replacement in a string field. */
 export interface TextEdit {
   readonly find: string;
@@ -19,16 +25,17 @@ export type TextEditResult =
       readonly reason: string;
     };
 
-/** Start positions of non-overlapping matches, scanning left to right. */
-function matchStarts(value: string, find: string): readonly number[] {
-  const starts: number[] = [];
-  let from = 0;
-  for (;;) {
-    const at = value.indexOf(find, from);
-    if (at === -1) return starts;
-    starts.push(at);
-    from = at + find.length;
+/** Non-overlapping matches of `find`, scanning left to right: how many there
+ *  are, and where the `wanted`-th (1-based) starts, or -1. Counts without
+ *  keeping every position — a one-letter `find` in a long field has a great many. */
+function countMatches(value: string, find: string, wanted: number): { matches: number; at: number } {
+  let matches = 0;
+  let found = -1;
+  for (let from = value.indexOf(find); from !== -1; from = value.indexOf(find, from + find.length)) {
+    matches++;
+    if (matches === wanted) found = from;
   }
+  return { matches, at: found };
 }
 
 /**
@@ -47,36 +54,26 @@ export function applyTextEdits(value: string, edits: readonly TextEdit[]): TextE
     });
     if (edit.find === '') return fail(0, '"find" must not be empty.');
 
-    const starts = matchStarts(current, edit.find);
-    const matches = starts.length;
+    const wanted = edit.occurrence ?? 1;
+    const { matches, at } = countMatches(current, edit.find, wanted);
     if (matches === 0) {
       return fail(
         0,
         '"find" was not found. Check it against the current text (it must match exactly, including whitespace and markup).',
       );
     }
-
-    let pick: number;
-    if (edit.occurrence === undefined) {
-      if (matches > 1) {
-        return fail(
-          matches,
-          `"find" matches ${matches} places. Add more surrounding text to "find", or pass "occurrence" (1 to ${matches}).`,
-        );
-      }
-      pick = 0;
-    } else {
-      const n = edit.occurrence;
-      if (!Number.isInteger(n) || n < 1 || n > matches) {
-        return fail(
-          matches,
-          `"occurrence" must be a whole number from 1 to ${matches}, because "find" matches ${matches} ${matches === 1 ? 'place' : 'places'}.`,
-        );
-      }
-      pick = n - 1;
+    if (edit.occurrence === undefined && matches > 1) {
+      return fail(
+        matches,
+        `"find" matches ${matches} places. Add more surrounding text to "find", or pass "occurrence" (1 to ${matches}).`,
+      );
     }
-
-    const at = starts[pick] as number;
+    if (!Number.isInteger(wanted) || wanted < 1 || at === -1) {
+      return fail(
+        matches,
+        `"occurrence" must be a whole number from 1 to ${matches}, because "find" matches ${matches} ${matches === 1 ? 'place' : 'places'}.`,
+      );
+    }
     current = current.slice(0, at) + edit.replace + current.slice(at + edit.find.length);
   }
   return { ok: true, value: current };

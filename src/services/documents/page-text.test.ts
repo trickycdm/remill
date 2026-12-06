@@ -80,8 +80,37 @@ describe('editPageText (D69)', () => {
     // The reader can read it (so the refusal below is the update check, not the read gate).
     await expect(docs.getDocument(db, reader, 'reports', id, NOW)).resolves.toBeTruthy();
     await expect(
-      editPageText(db, reader, 'reports', id, { field: 'nope', start: -1, end: 3, html: '<div>', revision: 99, sum: '' }, NOW),
+      editPageText(db, reader, 'reports', id, { field: 'nope', start: -1, end: 3, html: '<div>', revision: 1, sum: '' }, NOW),
     ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  describe('an author who may update only their own documents', () => {
+    let author: Principal;
+
+    beforeEach(async () => {
+      author = await makePrincipal(db, NOW, { id: 'prn_author', role: 'author' });
+    });
+
+    it('cannot edit the text of a page someone else created, and nothing is saved', async () => {
+      const r = rangeOf(PAGE, 'Revenue grew twelve percent.');
+      await expect(
+        editPageText(
+          db, author, 'reports', id, { field: 'html', start: r.start, end: r.end, html: 'Hijacked.', revision: 1, sum: r.sum }, NOW,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+      expect(await stored()).toBe(PAGE);
+      expect((await docs.getDocument(db, admin, 'reports', id, NOW)).revision).toBe(1);
+    });
+
+    it('can edit the text of their own page', async () => {
+      const ownId = (await docs.createDocument(db, author, 'reports', { title: 'Mine', html: PAGE }, NOW)).id;
+      const r = rangeOf(PAGE, 'Revenue grew twelve percent.');
+      const res = await editPageText(
+        db, author, 'reports', ownId, { field: 'html', start: r.start, end: r.end, html: 'Mine now.', revision: 1, sum: r.sum }, NOW,
+      );
+      expect(res.revision).toBe(2);
+      expect(await stored(ownId)).toContain('<p>Mine now.</p>');
+    });
   });
 
   it('rejects a collection that is not inline, and the wrong field', async () => {

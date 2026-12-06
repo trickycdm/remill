@@ -17,3 +17,10 @@
 | 2026-12-06 11:50 | RE-PLAN | Added `parsePage` (corrected tag positions, stray end tags), the content fingerprint checked by island and save, and a pre-save "rest of the page untouched" check; untouched text stored verbatim; element locked while saving; no `role="textbox"`; shared `assertSameOrigin`; module renamed `edit-markup.ts` |
 | 2026-12-06 11:54 | Review fixes verified | 1,131 unit tests, type-check and lint clean; `inline-page-editing` spec 14/14; `review.md` written (45 fixed, 24 deferred, 11 dropped) |
 | 2026-12-06 11:58 | Full e2e after review fixes | 157 passed, 1 on retry (share-link password alert; unrelated page, 3/3 alone) |
+| 2026-12-06 11:59 | Commit | PR 1 committed locally on `feat/inline-page-editing` (`e722d6d`); not pushed |
+| 2026-12-06 12:03 | Steps 8–9 built | Worker: `text-edits.ts` service, `edits` on MCP `update_document`, `POST /api/c/:collection/:id/edits`, OpenAPI; 90 tests in touched files |
+| 2026-12-06 12:06 | Review (PR 2) | One reviewer: approved, 5 medium / 16 low; third review to flag the double read |
+| 2026-12-06 12:08 | RE-PLAN | `updateDocument` takes a function of the stored document (`UpdateInput`); `editPageText` and `updateDocumentWithEdits` rebuilt on it as one call each |
+| 2026-12-06 12:10 | Step 10 done | D70 in `docs/TECH_DECISIONS.md`, `CLAUDE.md`, `steering/API_AND_MCP_STANDARDS.md` (and its stale 400/`issues` line corrected to 422/`details`) |
+| 2026-12-06 12:14 | PR 2 review fixes verified | Worker added access and edge tests (130 in the five files); full run: 1,166 unit tests, type-check and lint clean, e2e 158/158 with no retries |
+| 2026-12-06 12:14 | Commit | PR 2 committed locally on `feat/agent-text-edits`, stacked on PR 1; neither branch pushed |

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createTestD1 } from '@/test/d1';
 import { getDb, type Database } from '@/db/client';
 import { eq } from 'drizzle-orm';
@@ -851,6 +851,75 @@ describe('documents service — optimistic concurrency (D54)', () => {
       expectedRevision: 2,
     });
     expect(restored.revision).toBe(3);
+  });
+});
+
+describe('updateDocument with a function for its input', () => {
+  let db: Database;
+  let admin: Principal;
+  let reader: Principal;
+  let id: string;
+
+  beforeEach(async () => {
+    db = getDb(createTestD1());
+    await seedRoles(db, NOW);
+    admin = await makePrincipal(db, NOW, { id: 'prn_admin', role: 'admin' });
+    reader = await makePrincipal(db, NOW, { id: 'prn_reader', role: 'reader' });
+    await collectionsService.createCollection(db, admin, POSTS, NOW);
+    const created = await docs.createDocument(db, admin, 'posts', { title: 'Fn', body: 'before', views: 4 }, NOW);
+    await docs.setPublished(db, admin, 'posts', created.id, true, NOW); // the reader may read it
+    id = created.id;
+  });
+
+  const current = () => docs.getDocument(db, admin, 'posts', id, NOW);
+
+  it('receives the stored record and the definition, and its result merges like a PATCH', async () => {
+    const before = await current();
+    const derive = vi.fn((existing: docs.DocumentRecord) => ({ body: `${String(existing.data.body)} after` }));
+    const saved = await docs.updateDocument(db, admin, 'posts', id, derive, NOW);
+    expect(derive).toHaveBeenCalledTimes(1);
+    const [existing, def] = derive.mock.calls[0] as unknown as [docs.DocumentRecord, CollectionDefinition];
+    expect(existing.data.body).toBe('before');
+    expect(existing.revision).toBe(before.revision);
+    expect(def.slug).toBe('posts');
+    expect(saved.revision).toBe(before.revision + 1);
+    expect(saved.data).toMatchObject({ title: 'Fn', body: 'before after', views: 4 });
+  });
+
+  it('is not called when the caller may not update', async () => {
+    const derive = vi.fn(() => ({ body: 'x' }));
+    await expect(docs.updateDocument(db, reader, 'posts', id, derive, NOW)).rejects.toBeInstanceOf(ForbiddenError);
+    expect(derive).not.toHaveBeenCalled();
+    expect((await current()).data.body).toBe('before');
+  });
+
+  it('is not called when expectedRevision is stale', async () => {
+    const derive = vi.fn(() => ({ body: 'x' }));
+    const rev = (await current()).revision;
+    await expect(
+      docs.updateDocument(db, admin, 'posts', id, derive, NOW, { expectedRevision: rev + 5 }),
+    ).rejects.toBeInstanceOf(StaleRevisionError);
+    expect(derive).not.toHaveBeenCalled();
+  });
+
+  it('propagates an error thrown inside it and saves nothing', async () => {
+    const rev = (await current()).revision;
+    const derive = () => {
+      throw new InputValidationError([{ path: 'body', message: 'nope' }]);
+    };
+    await expect(docs.updateDocument(db, admin, 'posts', id, derive, NOW)).rejects.toBeInstanceOf(InputValidationError);
+    expect((await current()).revision).toBe(rev);
+    expect(await docs.listRevisions(db, admin, 'posts', id, NOW)).toHaveLength(rev);
+  });
+
+  it('has an undeclared key in its result rejected by the whitelist, saving nothing', async () => {
+    const rev = (await current()).revision;
+    await expect(
+      docs.updateDocument(db, admin, 'posts', id, () => ({ body: 'x', sneaky: 1 }), NOW),
+    ).rejects.toBeInstanceOf(InputValidationError);
+    const after = await current();
+    expect(after.revision).toBe(rev);
+    expect(after.data.body).toBe('before');
   });
 });
 

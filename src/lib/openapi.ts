@@ -12,6 +12,7 @@ import { rendersFor } from '@/templates/renders';
 import { hasAnnotatableFields } from '@/lib/anchor/canonical';
 import { COMMENT_INTENTS } from '@/db/queries/comments';
 import { VISIBILITIES } from '@/lib/visibility';
+import { MAX_TEXT_EDITS, TEXT_EDIT_FIELD_TYPES } from '@/lib/text-edits';
 import type { CollectionDefinition, JSONSchema } from '@/fields/types';
 
 function documentSchema(def: CollectionDefinition): JSONSchema {
@@ -115,6 +116,7 @@ function collectionPaths(def: CollectionDefinition): Record<string, unknown> {
   const listItem = { type: 'object', properties: { data: ref } };
   // lifecycle:'none' collections advertise no status filter and no publish path (B4).
   const lifecycle = hasLifecycle(def);
+  const textFields = def.fields.filter((f) => TEXT_EDIT_FIELD_TYPES.has(f.type)).map((f) => f.key);
   // Visibility (D50) only matters for collections readable by the public.
   const publicRead = def.access?.publicRead === true;
   // Collections whose template declares text renders advertise ?render=/&budget= (D47);
@@ -228,6 +230,69 @@ function collectionPaths(def: CollectionDefinition): Record<string, unknown> {
         responses: { '200': { description: 'Deleted' } },
       },
     },
+    // Passage edits (D70) only where there is a text field to edit.
+    ...(textFields.length
+      ? {
+          [`/api/c/${def.slug}/{id}/edits`]: {
+            parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+            post: {
+              tags: [tag],
+              summary: `Edit passages of a ${def.name} by exact text (D70)`,
+              description:
+                'Replaces exact text in html, markdown or text fields, in order, without resending the field. Each `find` must match exactly once, or pass `occurrence` (1-based). Separate from PATCH because the PATCH body is the fields themselves.',
+              parameters: [
+                {
+                  name: 'If-Match',
+                  in: 'header',
+                  schema: { type: 'string' },
+                  description:
+                    'The revision these edits are based on (the ETag from GET). A stale value fails with 409 STALE_REVISION (D54).',
+                },
+              ],
+              requestBody: {
+                required: true,
+                content: {
+                  'application/json': {
+                    schema: {
+                      type: 'object',
+                      properties: {
+                        edits: {
+                          type: 'array',
+                          minItems: 1,
+                          maxItems: MAX_TEXT_EDITS,
+                          items: {
+                            type: 'object',
+                            properties: {
+                              field: { type: 'string', enum: textFields },
+                              find: { type: 'string' },
+                              replace: { type: 'string' },
+                              occurrence: { type: 'integer', minimum: 1 },
+                            },
+                            required: ['field', 'find', 'replace'],
+                            additionalProperties: false,
+                          },
+                        },
+                      },
+                      required: ['edits'],
+                      additionalProperties: false,
+                    },
+                  },
+                },
+              },
+              responses: {
+                '200': {
+                  description: 'Updated',
+                  headers: {
+                    ETag: { description: 'The new revision (D54).', schema: { type: 'string' } },
+                  },
+                },
+                '409': { description: 'STALE_REVISION — the document changed since the If-Match revision' },
+                '422': { description: 'An edit did not match exactly once, or named a field that is not html, markdown or text' },
+              },
+            },
+          },
+        }
+      : {}),
     ...(lifecycle
       ? {
           [`/api/c/${def.slug}/{id}/publish`]: {

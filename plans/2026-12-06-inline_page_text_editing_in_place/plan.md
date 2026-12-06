@@ -1,6 +1,6 @@
 # Edit an HTML page's text where you read it (D69), and passage-level edits for agents (D70)
 
-**Status: IN PROGRESS — 2026-12-06** · PR 1 (steps 1–7, D69) built, reviewed and verified; PR 2 (steps 8–9, D70) next
+**Status: BUILT — 2026-12-06** · PR 1 (steps 1–7, D69) and PR 2 (steps 8–9, D70) built, reviewed and verified on local branches `feat/inline-page-editing` and `feat/agent-text-edits`; not pushed
 
 ## Bottom line
 
@@ -228,10 +228,12 @@ moving fields under `data`.
   type `html`, `markdown` or `text`). It must match exactly once unless `occurrence` (1-based) is
   given. Zero or several matches is a 422 that says how many were found and what to do next.
 - Edits apply in order, each to the result of the one before, then go through `updateDocument`
-  in ONE save together with any `data` (one revision). The save is always conditional: on the
-  caller's `expectedRevision` when given, otherwise on the revision the edits were computed
-  from, so a save that lands between the read and the write is refused, not overwritten. A
-  field may not appear in both `data` and `edits`.
+  in ONE save together with any `data` (one revision). They are matched and written inside
+  that save's own read: `updateDocument` takes a function of the stored document in place of
+  field values (`UpdateInput`), run after its permission and revision checks. So there is no
+  window between matching the text and replacing it; a simultaneous save is refused, and the
+  caller's `expectedRevision` is honoured as on any save. A field may not appear in both `data`
+  and `edits`.
 - This is plain text replacement on the source, with no HTML awareness: the agent is trusted with
   the field exactly as it is today when it sends the whole value.
 - One shared pure function, `applyTextEdits(value, edits)`, in `src/lib/text-edits.ts`.
@@ -344,19 +346,19 @@ new worktree needs `.dev.vars` copied in; `bun run type-check` now covers `src/c
 
 ### PR 2 — passage-level edits for agents (D70) · branch `feat/agent-text-edits`
 
-8. **Service.** Create `src/services/documents/text-edits.ts` exporting
+8. **DONE — Service.** Create `src/services/documents/text-edits.ts` exporting
    `updateDocumentWithEdits(db, principal, collection, id, { data?, edits }, now,
-   { expectedRevision })`: read the document, check `update` before anything that describes its
-   content, for each edit check the field exists, is of type `html`, `markdown` or `text` and
-   holds a string, apply `applyTextEdits` per field, then call `updateDocument` ONCE with `data`
-   plus the changed fields, conditional on `expectedRevision ?? the revision read`. Failures are
+   { expectedRevision })`: ONE `updateDocument` call whose input is a function of the stored
+   document (`UpdateInput`, added to `updateDocument` for this) — for each edit check the field
+   exists, is of type `html`, `markdown` or `text` and holds a string, apply `applyTextEdits`,
+   and return `data` plus the changed fields. `editPageText` (D69) moved onto the same hook. Failures are
    `InputValidationError`s whose message states the match count and the fix ("add more
    surrounding text to `find`, or pass `occurrence`"). A field in both `data` and `edits` is
    refused. — files: that file and its test — done when: tests cover the rules under
    "Passage-level edits", the single revision for `data` + `edits`, and the stale cases.
    [workstream: D]
 
-9. **MCP and REST.** `update_document` in `src/mcp/tools.ts` gains `edits` (array of `{ field,
+9. **DONE — MCP and REST.** `update_document` in `src/mcp/tools.ts` gains `edits` (array of `{ field,
    find, replace, occurrence? }`) with a description of at most three sentences; `data` becomes
    optional when `edits` is present. New route `POST /api/c/:collection/:id/edits` (`If-Match`,
    `ETag`, same auth as `PATCH`). Update `src/lib/openapi.ts`. — files: `src/mcp/tools.ts`, the
@@ -366,7 +368,7 @@ new worktree needs `.dev.vars` copied in; `bun run type-check` now covers `src/c
 
 ### Documentation (with each PR)
 
-10. **Record the decisions.** `docs/TECH_DECISIONS.md`: **D69** (in-place text editing by source
+10. **DONE — Record the decisions.** `docs/TECH_DECISIONS.md`: **D69** (in-place text editing by source
     splice; scripts paused in edit mode; why not a full rich-text editor over HTML; why offsets
     plus a revision check instead of DOM serialisation) and **D70** (exact-text edits for agents;
     why not HTML-aware or selector-based). `CLAUDE.md` build-status paragraph and the `src/lib/`
@@ -460,3 +462,12 @@ later through the existing update path.
   as a same-origin `Origin` (one shared `assertSameOrigin`); the module `normalise-edit.ts` became
   `edit-markup.ts` and `serialiseEdit` became `serializeEdit` (the codebase's spelling); author
   markup that already carries `data-rm-src` has it removed in edit mode.
+- 2026-12-06: After PR 2's review. Both new services first read the document and then called the
+  ordinary save: two reads, extra audit rows, and a gap between them. All three reviews pointed
+  at it. `updateDocument` now accepts a function of the stored document in place of field
+  values (`UpdateInput`), run inside its own read after the permission and revision checks;
+  `editPageText` and `updateDocumentWithEdits` are both built on it, each one call. Also from
+  that review: a text field named `constructor` could not be edited; `null` for an unused
+  `data` or `edits` argument is treated as absent; an empty `find` is refused when the request
+  is parsed; the REST route authenticates before it reads the body; the OpenAPI entry appears
+  only for collections with a text field.

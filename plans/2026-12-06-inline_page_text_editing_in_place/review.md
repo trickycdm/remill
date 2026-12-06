@@ -83,7 +83,7 @@ literal version numbers, loose route-test assertions pinned, and the island adde
 
 | # | Item | Why not now |
 | --- | --- | --- |
-| 1 | **Each save runs the read pipeline twice** (`getDocument`, then `updateDocument` reads again): one extra audit `read` row and thrown-away relation/media expansion. | Wants a read-modify-write primitive in the documents service. PR 2's `updateDocumentWithEdits` has the same shape, so decide it there. |
+| 1 | ~~**Each save runs the read pipeline twice** (`getDocument`, then `updateDocument` reads again): one extra audit `read` row and thrown-away relation/media expansion.~~ | **Done with PR 2** (see below): `updateDocument` takes a function of the stored document, and `editPageText` is one call. |
 | 2 | Edit-mode wiring is repeated in the admin viewer route and the public preview route (six coordinated steps each). | A helper returning actions, notice, `editing` and script would remove it; left until a third caller or a divergence. |
 | 3 | Edit mode shares one parser callback with view mode in `prepareInlineDocument`. | Readable today and covered by tests; a separate pass is a refactor of the public reading path. |
 | 4 | The save bar and hint are built in JavaScript with their own CSS (`rm-edit-*`) instead of a server `<template>` using `Button`. | Works and passes axe; a template is the cleaner shape. |
@@ -107,3 +107,54 @@ a page that shadows `document.querySelector` stopping the island (fails safe, au
 pre-existing regex in the `html` field unrelated to this change; `applyTextEdits` having no caller
 yet (it is PR 2's); saving on click-away (deliberate, now tested and documented); the hint's
 `aria-describedby` being low value; and in-page `#anchor` links not scrolling in edit mode.
+
+---
+
+# Review — passage-level edits for agents (D70, PR 2)
+
+**Scope:** the PR 2 change on `feat/agent-text-edits` (steps 8–9) · **Reviewer:** one code reviewer
+covering correctness and security (the change is a service and its wiring, with no new surface a
+person sees), triage by the orchestrator.
+
+## Bottom line
+
+Approved, no critical or high findings. The reviewer confirmed that the edits path is gated
+exactly as a normal update (the `own` condition, item grants, token scope and the per-collection
+MCP check all apply), that edits are matched against the stored text and never an expanded copy,
+and that nothing bypasses the field validation of a normal save.
+
+**Counts.** 21 findings (5 medium, 16 low): 14 fixed, 4 deferred, 3 dropped.
+
+## Fixed
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | **Each edit call read the document twice and wrote extra audit rows** — the third review to say so (PR 1's tech-debt and security reviews said it of `editPageText`). | `updateDocument` accepts a function of the stored document in place of field values (`UpdateInput`). It runs after the read check, the revision check and the update check, against the row the save then replaces. Both new services are now one call each; the probe-then-authorize code and the forced revision check are gone. |
+| 2 | A text field named `constructor` could never be edited (an inherited property was read as the field's value). | The changed fields are kept in a `Map`; `Object.hasOwn` for the "in both" check. |
+| 3 | The REST test for "only `edits` in the body" passed even with the rule deleted. | Rewritten around an edit that would otherwise succeed. |
+| 4 | Nothing tested the property that an edit cannot overwrite a concurrent save. | The property is now structural (one read, one write); tests cover the function-form save: not called without `update`, not called on a stale revision, errors inside it save nothing. |
+| 5 | Access cases not tested: an author limited to their own documents, a token scoped to another collection, `edits` with `resolves`. | Added. |
+
+Low, fixed: `null` for an unused `data`/`edits` argument on MCP is treated as absent; an empty
+`find` is refused when the request is parsed, before any document is read; the "field is empty"
+message no longer covers a non-string value; error text and error path use one numbering
+(`edits[0] (body): …`); the REST route authenticates before reading the body; match counting no
+longer stores every position (a one-letter `find` in a long field); the OpenAPI entry is emitted
+only for collections with a text field and names those fields; `minItems` on the MCP schema; the
+unsound-looking cast removed; and a stale line in the API standard (validation errors are 422 with
+`details`, not 400 with `issues`).
+
+## Deferred
+
+| # | Item | Why not now |
+| --- | --- | --- |
+| 1 | Validate `parseTextEdits` with Zod, as the conventions ask of boundaries. | The hand-written check gives exact paths (`edits[2].find`); same call as PR 1's route body. |
+| 2 | Edit-matching errors on MCP carry the collection's field-list hint, which does not help with a failed match. | Noise, not harm; wants its own hint. |
+| 3 | No cap on the length of `find`/`replace` beyond the 1 MiB body limit. | Scanning is now cheap; a cap needs a number someone has a reason for. |
+| 4 | `MAX_TEXT_EDITS` lives beside the function it limits, not in `src/config/constants.ts`; `tools.ts` imports the service by name, not namespace. | Stylistic; there is precedent both ways. |
+
+## Dropped
+
+A lone surrogate in `find` can split an emoji (equally possible by sending the whole field);
+the unreachable empty-`edits` branch (removed with the rewrite, so moot); and the suggestion to
+keep a separate always-conditional flag (superseded by fix 1).

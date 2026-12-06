@@ -218,6 +218,168 @@ describe('MCP server — a fixed, permission-filtered tool set (Phase 7, D65)', 
     expect(got.payload.data.title).toBe('Agent v2');
   });
 
+  it('D70: update_document edits — passages change, one revision, clear failures', async () => {
+    const call = async (name: string, args: object) => {
+      const r = await mcp(editorToken, 'tools/call', { name, arguments: args });
+      return { isError: r.body.result.isError, text: r.body.result.content[0].text as string };
+    };
+    await collectionsService.createCollection(
+      db,
+      admin,
+      {
+        slug: 'essays',
+        name: 'Essays',
+        shape: 'collection',
+        fields: [
+          { key: 'title', type: 'text', required: true },
+          { key: 'body', type: 'markdown' },
+        ],
+      },
+      NOW,
+    );
+    const created = await call('create_document', {
+      collection: 'essays',
+      data: { title: 'T', body: 'One fish. Two fish. Red fish.' },
+    });
+    const id = JSON.parse(created.text).id;
+    const edit = { field: 'body', find: 'Two fish.', replace: 'Blue fish.' };
+
+    const only = await call('update_document', { collection: 'essays', id, edits: [edit] });
+    expect(only.isError).toBeFalsy();
+    const saved = JSON.parse(only.text);
+    expect(saved.revision).toBe(2);
+    expect(saved.data).toMatchObject({ title: 'T', body: 'One fish. Blue fish. Red fish.' });
+
+    const both = await call('update_document', {
+      collection: 'essays',
+      id,
+      data: { title: 'T2' },
+      edits: [{ field: 'body', find: 'Red', replace: 'Green' }],
+      expectedRevision: 2,
+    });
+    expect(JSON.parse(both.text)).toMatchObject({
+      revision: 3,
+      data: { title: 'T2', body: 'One fish. Blue fish. Green fish.' },
+    });
+
+    const miss = await call('update_document', {
+      collection: 'essays',
+      id,
+      edits: [{ field: 'body', find: 'Purple', replace: 'x' }],
+    });
+    expect(miss.isError).toBe(true);
+    expect(miss.text).toMatch(/not found/);
+
+    const many = await call('update_document', {
+      collection: 'essays',
+      id,
+      edits: [{ field: 'body', find: 'fish', replace: 'cat' }],
+    });
+    expect(many.isError).toBe(true);
+    expect(many.text).toMatch(/matches 3 places/);
+
+    const stale = await call('update_document', { collection: 'essays', id, edits: [edit], expectedRevision: 1 });
+    expect(stale.isError).toBe(true);
+    expect(JSON.parse(stale.text).code).toBe('STALE_REVISION');
+
+    const neither = await call('update_document', { collection: 'essays', id });
+    expect(neither.isError).toBe(true);
+    expect(neither.text).toMatch(/data must be an object/);
+
+    const got = JSON.parse((await call('get_document', { collection: 'essays', id })).text);
+    expect(got.revision).toBe(3);
+  });
+
+  it('D70: update_document treats edits: null and data: null as absent', async () => {
+    const call = async (args: object) => {
+      const r = await mcp(editorToken, 'tools/call', { name: 'update_document', arguments: args });
+      return { isError: r.body.result.isError, payload: JSON.parse(r.body.result.content[0].text) };
+    };
+    await collectionsService.createCollection(
+      db,
+      admin,
+      {
+        slug: 'essays',
+        name: 'Essays',
+        shape: 'collection',
+        fields: [
+          { key: 'title', type: 'text', required: true },
+          { key: 'body', type: 'markdown' },
+        ],
+      },
+      NOW,
+    );
+    const created = await mcp(editorToken, 'tools/call', {
+      name: 'create_document',
+      arguments: { collection: 'essays', data: { title: 'T', body: 'One fish. Two fish.' } },
+    });
+    const id = JSON.parse(created.body.result.content[0].text).id;
+
+    const viaEdits = await call({
+      collection: 'essays',
+      id,
+      data: null,
+      edits: [{ field: 'body', find: 'Two fish.', replace: 'Blue fish.' }],
+    });
+    expect(viaEdits.isError).toBeFalsy();
+    expect(viaEdits.payload).toMatchObject({ revision: 2, data: { title: 'T', body: 'One fish. Blue fish.' } });
+
+    const plain = await call({ collection: 'essays', id, data: { title: 'T2' }, edits: null });
+    expect(plain.isError).toBeFalsy();
+    expect(plain.payload).toMatchObject({ revision: 3, data: { title: 'T2', body: 'One fish. Blue fish.' } });
+  });
+
+  it('D70: update_document with edits and resolves resolves the thread; a bad thread id saves nothing', async () => {
+    await collectionsService.createCollection(
+      db,
+      admin,
+      {
+        slug: 'reports',
+        name: 'Reports',
+        shape: 'collection',
+        fields: [
+          { key: 'title', type: 'text', required: true },
+          { key: 'page', type: 'html' },
+        ],
+      },
+      NOW,
+    );
+    const rpc = async (name: string, args: object) => {
+      const r = await mcp(editorToken, 'tools/call', { name, arguments: args });
+      return { isError: r.body.result.isError === true, text: r.body.result.content[0].text as string };
+    };
+    const json = async (name: string, args: object) => JSON.parse((await rpc(name, args)).text);
+    const doc = await json('create_document', {
+      collection: 'reports',
+      data: { title: 'Q3', page: '<p>Revenue grew 12% in Q3.</p>' },
+    });
+    const thread = await json('add_comment', {
+      collection: 'reports',
+      id: doc.id,
+      quote: 'grew 12%',
+      body: 'Cite the source',
+      intent: 'must_fix',
+    });
+    const edits = [{ field: 'page', find: 'in Q3.', replace: 'in Q3 (source: finance).' }];
+
+    const bad = await rpc('update_document', { collection: 'reports', id: doc.id, edits, resolves: ['cmt_nope'] });
+    expect(bad.isError).toBe(true);
+    const untouched = await json('get_document', { collection: 'reports', id: doc.id });
+    expect(untouched.revision).toBe(1);
+    expect(untouched.data.page).toBe('<p>Revenue grew 12% in Q3.</p>');
+
+    const saved = await json('update_document', {
+      collection: 'reports',
+      id: doc.id,
+      edits,
+      resolves: [thread.root.id],
+    });
+    expect(saved).toMatchObject({ revision: 2, resolvedThreads: [thread.root.id] });
+    expect(saved.data.page).toBe('<p>Revenue grew 12% in Q3 (source: finance).</p>');
+    const [after] = await json('list_comments', { collection: 'reports', id: doc.id });
+    expect(after.root).toMatchObject({ status: 'resolved', resolvedRevision: 2 });
+  });
+
   it('D55: the agent review loop — comment, read the review brief, save with resolves', async () => {
     await collectionsService.createCollection(
       db,

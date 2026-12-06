@@ -163,8 +163,15 @@ rendered public pages + share links.)
 > replacement (`checkInlineReplacement`), splices, confirms the rest of the page is where it
 > was, and saves through `updateDocument`. Everything outside the edited element stays byte for
 > byte. Tag positions come from `parsePage` (`src/lib/inline/page-parser.ts`), which corrects
-> htmlparser2's offsets after end tags like `</a⏎>`. `src/lib/text-edits.ts` (`applyTextEdits`) is in place for
-> D70, passage-level edits for agents, which is not built yet.
+> htmlparser2's offsets after end tags like `</a⏎>`. **D70 built 2026-12-06** (same plan): **passage-level edits for
+> agents** — MCP `update_document` takes `edits` (`[{ field, find, replace, occurrence? }]`) beside
+> `data`, and REST has `POST /api/c/:collection/:id/edits`: exact-text replacements in `html`,
+> `markdown` and `text` fields, so an agent changes a sentence without resending the page.
+> `find` must match exactly once or name its `occurrence`; `data` + `edits` are one revision
+> (`updateDocumentWithEdits`, `src/services/documents/text-edits.ts`; the pure `applyTextEdits`
+> in `src/lib/text-edits.ts`). Both this and D69's `editPageText` compute their change inside
+> the save: `updateDocument` accepts a function of the stored document in place of field values
+> (`UpdateInput`), run after its permission and revision checks.
 > The plan's Deferred/Tier-4 list records
 > what was consciously not built. Each steering doc carries its own STATUS header; the worklogs
 > have the step-by-step record.
@@ -280,7 +287,8 @@ no deploy. This is the constitution: [`steering/SCHEMA_ENGINE.md`](steering/SCHE
   `list_collections` and `describe_collection` (the definition, the caller's `actions` and
   applicable `tools`, and the JSON Schema of `data`). A tool is listed when it applies to at least
   one collection for the caller; a call is let through only for a collection it applies to.
-  Document tools include `create_document`/`update_document` (fields under `data`),
+  Document tools include `create_document`/`update_document` (fields under `data`; `update_document`
+  also takes `edits`, exact-text replacements in a text field, D70),
   `share_document` (subjectKind principal|role|team), `create_share_link` (D26 agent-mintable
   links), `search_documents` — `filters` arg (D28), `list_revisions`, `restore_revision`,
   `delete_document` (D34 parity), `schedule_document` (D32 scheduled publishing), and
@@ -369,6 +377,6 @@ When a rule here conflicts with existing code, flag it — the doc is usually ri
 
 Background context in `docs/`, read on demand: `docs/PROJECT_BRIEF.md` (the whole-system overview —
 scope, the six surfaces, the Blogmill lineage, current state & direction), `docs/TECH_DECISIONS.md`
-(the D1–D69 decision log), and `docs/DEPLOYMENT.md` (Actions-based runbook). The completed foundation plan lives in `plans/2026-07-04-cms-foundation/`;
+(the D1–D70 decision log), and `docs/DEPLOYMENT.md` (Actions-based runbook). The completed foundation plan lives in `plans/2026-07-04-cms-foundation/`;
 Tracks A–C roadmap in `plans/2026-07-05-platform_knowledge_publishing_roadmap/`; the tiered completion
 roadmap in `plans/2026-07-07-platform_completion_tiered_roadmap/`.

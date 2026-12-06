@@ -1147,12 +1147,25 @@ export function parseExpectedRevision(raw: unknown): number | undefined {
   return n;
 }
 
+/**
+ * What a save changes: the field values, or a function that works them out
+ * from the stored document. The function form is for a change that depends on
+ * what is stored now (replace this passage, splice this range): it runs inside
+ * the save's own read, after both permission checks and the revision check, so
+ * the change is computed from the very row the save then replaces — no second
+ * read, and no gap between reading and writing for another save to land in.
+ * It may throw a validation error to refuse the save.
+ */
+export type UpdateInput =
+  | Record<string, unknown>
+  | ((existing: DocumentRecord, def: CollectionDefinition) => Record<string, unknown>);
+
 export async function updateDocument(
   db: Database,
   principal: Principal,
   collectionSlug: string,
   id: string,
-  input: Record<string, unknown>,
+  input: UpdateInput,
   now: string,
   opts: { readonly expectedRevision?: number } = {},
 ): Promise<DocumentRecord> {
@@ -1192,7 +1205,8 @@ export async function updateDocument(
   // declared (a field removed or retyped away) BEFORE merging, else validation
   // would reject the stale key and the doc could never be saved again (COR-5).
   // Per DATABASE_STANDARDS, such stale values simply drop on this next save.
-  const merged = { ...declaredOnly(def, existing.data), ...whitelistOnly(def, input) };
+  const changes = typeof input === 'function' ? input(existing, def) : input;
+  const merged = { ...declaredOnly(def, existing.data), ...whitelistOnly(def, changes) };
   const validated = whitelistAndValidate(def, merged);
   const data = await runTransforms(def, validated, principal.id, now, false);
   assertStorable(data);

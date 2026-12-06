@@ -7,20 +7,21 @@
  * source, that the browser was looking at the same content the source holds,
  * and that the replacement is safe; it splices the replacement in, confirms
  * the rest of the document is structurally untouched, and saves through
- * `updateDocument` — so the whitelist, validation, revision history, comment
- * re-anchoring and the revision check are the normal save pipeline's, not a
- * second one.
+ * `updateDocument` — so the permission checks, the whitelist, validation,
+ * revision history, comment re-anchoring and the revision check are the normal
+ * save pipeline's, not a second one. The checks run as `updateDocument`'s
+ * derive step: against the row that save has just read, after it has confirmed
+ * the caller may update, so a caller who may not learns nothing from them.
  */
 
 import type { Database } from '@/db/client';
-import { authorize, canAuthorize, type Principal } from '@/access';
-import { getCollection } from '@/db/queries/collections';
+import type { Principal } from '@/access';
 import { editableRanges } from '@/lib/inline/editable';
 import type { EditableRange } from '@/lib/inline/edit-markup';
 import { checkInlineReplacement } from '@/lib/inline/replacement';
-import { InputValidationError, NotFoundError, StaleRevisionError } from '@/lib/errors';
+import { InputValidationError } from '@/lib/errors';
 import { pageFieldOf } from '@/lib/page-field';
-import { getDocument, updateDocument } from './index';
+import { updateDocument } from './index';
 
 export interface PageTextEdit {
   readonly field: string;
@@ -68,11 +69,7 @@ function restUntouched(
   return expected.length === actual.length && expected.every((k, i) => k === actual[i]);
 }
 
-/**
- * Replace the inner HTML of one editable element of an inline page and save.
- * Authorization comes first (after the read gate) so a caller who may not
- * update learns nothing from a validation message about the document.
- */
+/** Replace the inner HTML of one editable element of an inline page and save. */
 export async function editPageText(
   db: Database,
   principal: Principal,
@@ -81,57 +78,47 @@ export async function editPageText(
   input: PageTextEdit,
   now: string,
 ): Promise<PageTextResult> {
-  const def = await getCollection(db, collection);
-  if (!def) throw new NotFoundError(`Collection '${collection}'`);
-  const doc = await getDocument(db, principal, collection, id, now);
-
-  // The probe does not audit; only a refusal pays for a (recorded) authorize.
-  const resource = {
-    collection,
-    documentId: id,
-    status: doc.status,
-    createdBy: doc.createdBy ?? undefined,
-  };
-  if (!(await canAuthorize(db, principal, 'update', resource, now))) {
-    await authorize(db, principal, 'update', resource, now);
-  }
-
-  const field = pageFieldOf(def);
-  const source = field === undefined ? undefined : doc.data[field];
-  if (def.renderMode !== 'inline' || field === undefined || input.field !== field || typeof source !== 'string' || source === '') {
-    throw invalid("This page's text cannot be edited in place.");
-  }
-  if (input.revision !== doc.revision) throw new StaleRevisionError(input.revision, doc.revision);
-
   const { start, end, html } = input;
-  // The cheap, bounded check first; the checks below parse the whole page.
-  const check = checkInlineReplacement(html);
-  if (!check.ok) throw invalid(check.reason);
-
-  const before = Number.isInteger(start) && Number.isInteger(end) ? editableRanges(source) : [];
-  const range = before.find((r) => r.start === start && r.end === end);
-  if (!range) throw invalid('That part of the page cannot be edited in place.');
-  // The browser builds its page with a different parser. If it read this
-  // element's content differently from the source, what the person edited is
-  // not what is stored here, and saving it would lose the difference.
-  if (input.sum !== range.sum) {
-    throw invalid(`This text is not laid out in the page's source the way it appears on screen. ${USE_SOURCE}`);
-  }
-
-  const next = source.slice(0, start) + html + source.slice(end);
   const delta = html.length - (end - start);
   const newEnd = start + html.length;
-  const after = editableRanges(next);
-  if (!restUntouched(before, after, range, newEnd, delta)) {
-    throw invalid(`That change would alter the page around the text. ${USE_SOURCE}`);
-  }
+  let editable = false;
 
-  const saved = await updateDocument(db, principal, collection, id, { [field]: next }, now, {
-    expectedRevision: input.revision,
-  });
-  return {
-    revision: saved.revision,
-    delta,
-    editable: after.some((r) => r.start === start && r.end === newEnd),
-  };
+  const saved = await updateDocument(
+    db,
+    principal,
+    collection,
+    id,
+    (existing, def) => {
+      const field = pageFieldOf(def);
+      const source = field === undefined ? undefined : existing.data[field];
+      if (def.renderMode !== 'inline' || field === undefined || input.field !== field || typeof source !== 'string' || source === '') {
+        throw invalid("This page's text cannot be edited in place.");
+      }
+
+      // The cheap, bounded check first; the checks below parse the whole page.
+      const check = checkInlineReplacement(html);
+      if (!check.ok) throw invalid(check.reason);
+
+      const before = Number.isInteger(start) && Number.isInteger(end) ? editableRanges(source) : [];
+      const range = before.find((r) => r.start === start && r.end === end);
+      if (!range) throw invalid('That part of the page cannot be edited in place.');
+      // The browser builds its page with a different parser. If it read this
+      // element's content differently from the source, what the person edited
+      // is not what is stored here, and saving it would lose the difference.
+      if (input.sum !== range.sum) {
+        throw invalid(`This text is not laid out in the page's source the way it appears on screen. ${USE_SOURCE}`);
+      }
+
+      const next = source.slice(0, start) + html + source.slice(end);
+      const after = editableRanges(next);
+      if (!restUntouched(before, after, range, newEnd, delta)) {
+        throw invalid(`That change would alter the page around the text. ${USE_SOURCE}`);
+      }
+      editable = after.some((r) => r.start === start && r.end === newEnd);
+      return { [field]: next };
+    },
+    now,
+    { expectedRevision: input.revision },
+  );
+  return { revision: saved.revision, delta, editable };
 }
