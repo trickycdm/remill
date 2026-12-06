@@ -279,6 +279,21 @@ Datastar's only job is the select-all convenience one-liner:
 Results come back as a `?bulk=ok:<n>,failed:<m>` query-param flash (`role="status"`), the same
 pattern as trash's `?restored=`.
 
+**Worked example 4 — an island lays out server-rendered cards (review comments, D67).** The server
+owns the review panel and every route answers with the whole panel, which Datastar morphs by id
+(§d). The island (`src/client/review.ts`) owns presentation only: where each card sits beside its
+passage, which card is open, which layout applies. Rules that generalise:
+- **Layout state lives on `<body>`** (`rm-review-margin`, `rm-review-sheet`, `rm-review-list`, ...).
+  A morph resets attributes and inline styles on its target, but not on an ancestor.
+- **Re-apply open state and positions synchronously in the MutationObserver callback.** It runs
+  before the browser paints, so a morphed card never flashes at its server position.
+- **Find elements by attribute** (`data-rm-summary`, `data-rm-open`), never by a per-render id.
+- **Never write to the DOM in a way your own observer re-triggers on.** Setting `textContent` on
+  the edge button on every layout re-fired the observer and hung the page. Compare first and write
+  only on change (`if (el.textContent !== text) el.textContent = text`).
+- The panel must still be complete with no JavaScript: the island hides and rearranges, it never
+  supplies content.
+
 ---
 
 ## Script loading

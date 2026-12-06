@@ -58,6 +58,11 @@ these):
   whatever D1 state is lying around, so it manufactures failures (and can mask real ones) that a
   clean `bun run e2e` doesn't reproduce. Only the clean run is signal (cost a triage detour,
   2026-07-08).
+- **Back-to-back local runs look flaky unless BOTH `.wrangler/state/v3/d1` and
+  `.wrangler/state/v3/kv` are wiped.** The login rate limiter's counters live in KV and survive
+  between runs, so the second run trips the 429 path (found building D67, 2026-12-06).
+- **A new git worktree needs `.dev.vars` copied in** (it is git-ignored) before the e2e server
+  will start.
 
 Prerequisites are wrapped by `bun run e2e`: local D1 migrated + seeded (first admin, `settings` +
 `media` collections, roles, e2e fixtures).
@@ -170,6 +175,10 @@ Accessible-name traps in THIS codebase (each cost a failed run, 2026-07-05/06/08
   fetched through it 302s to login. Hit authed endpoints with an in-page
   `page.evaluate(() => fetch(...))` (browser cookies apply); reserve `page.request` for
   anonymous/public surfaces.
+- **Review panel in the margin layout (D67):** the panel has no in-flow content, so
+  `expect(panel).toBeVisible()` fails. Assert `toBeAttached()` plus a visible card or the
+  "Comments (n)" control. An open card's toggle is `display:none`, so find it by
+  `[data-rm-summary]`, not by role.
 - Scope locators when text repeats (`page.locator('#main-content').getByText(...)`) and use
   `{ exact: true }` when a name is a substring of a sibling's.
 - Isolate: don't assert exact seed counts; `nanoid()` for test-specific names; reset local D1 with
