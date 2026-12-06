@@ -57,7 +57,13 @@ async function addComment(page: Page, body: string, opts: { target?: string; int
   const p = panel(page);
   if (opts.target) await p.getByLabel('Commenting on').selectOption({ label: opts.target });
   await p.getByRole('textbox', { name: /^Comment/ }).fill(body);
-  if (opts.intent) await p.getByLabel('Type').selectOption({ label: opts.intent });
+  if (opts.intent) {
+    const options = p.locator('details[data-rm-options]').first();
+    if (!(await options.evaluate((d) => (d as HTMLDetailsElement).open))) {
+      await options.getByText('Options', { exact: true }).click();
+    }
+    await p.getByLabel('Type').selectOption({ label: opts.intent });
+  }
   await p.getByRole('button', { name: 'Add comment' }).click();
   await expect(p.getByRole('status')).toHaveText('Comment added.');
 }
@@ -227,7 +233,7 @@ test.describe.serial('Document review — review links, anchored comments, the o
     await saveAndSettle(page);
 
     await page.goto(`/reports/${docId}?preview=1&review=1`);
-    await expect(panel(page).locator('article', { hasText: 'Label the axes' })).toContainText('Outdated');
+    await expect(panel(page).locator('article', { hasText: 'Label the axes' })).toContainText('Figure changed');
   });
 
   test('a save based on a stale copy is refused, not silently overwritten (D54)', async ({ page, browser }) => {

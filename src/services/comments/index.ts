@@ -273,6 +273,9 @@ export interface ReviewPanelData {
   readonly threads: readonly CommentThread[];
   readonly blocks: readonly { readonly id: string; readonly field: string }[];
   readonly canModerate: boolean;
+  /** Whether the viewer may add comments and replies (principals need the
+   *  `comment` action; reviewers always may — their link is the grant). */
+  readonly canComment: boolean;
 }
 
 export async function reviewPanelData(
@@ -295,7 +298,10 @@ export async function reviewPanelData(
   const canModerate =
     viewer.kind === 'principal' &&
     (await canAuthorize(db, viewer.principal, 'update', { collection, documentId }, now));
-  return { threads, blocks, canModerate };
+  const canComment =
+    viewer.kind === 'reviewer' ||
+    (await canAuthorize(db, viewer.principal, 'comment', { collection, documentId }, now));
+  return { threads, blocks, canModerate, canComment };
 }
 
 // ---------------------------------------------------------------------------

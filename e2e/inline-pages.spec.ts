@@ -147,7 +147,7 @@ test.describe.serial('Built-in Pages — inline document, comments, private by d
     // match), and painted on the page itself.
     const card = panel(page).locator('article', { hasText: 'Source for this?' });
     await expect(card.locator('blockquote')).toHaveText('grew 12%');
-    await expect(card.getByText('Outdated')).toHaveCount(0);
+    await expect(card.getByText(/(Text|Figure) changed/)).toHaveCount(0);
     await expect.poll(() => highlights(page)).toBe(1);
 
     await page.reload();

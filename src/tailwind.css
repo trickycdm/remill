@@ -299,6 +299,15 @@
     background-color: var(--color-pop-soft);
     text-decoration: underline 2px var(--color-pop);
   }
+  /* The thread card's summary toggle and compact reply count; the island's
+     layout classes reveal them (D67). Hidden by default so the card looks as
+     it always has. */
+  .rm-review-summary {
+    display: none;
+  }
+  .rm-review-count {
+    display: none;
+  }
   [data-rm-commented] {
     outline: 2px dashed var(--color-warning);
     outline-offset: 4px;
@@ -306,13 +315,14 @@
   [data-rm-commented=active] {
     outline-color: var(--color-pop);
   }
-  /* Wide screens: the panel docks to the right edge and the page makes room;
-     narrow screens: it flows after the document. */
+  /* Wide screens: the panel docks to the right edge and the page makes room —
+     only once the island has added `rm-reviewing`; without JavaScript (and on
+     narrow screens) the panel flows after the document. */
   @media (min-width: 1024px) {
     body.rm-reviewing {
       padding-right: 24rem;
     }
-    .rm-review-panel {
+    body.rm-reviewing .rm-review-panel {
       position: fixed;
       top: 0;
       right: 0;

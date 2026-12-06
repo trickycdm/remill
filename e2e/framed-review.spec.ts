@@ -138,7 +138,7 @@ test.describe.serial('Framed pages — review comments through the frame bridge'
     // <title> text did not shift the match), and painted INSIDE the frame.
     const card = panel(alice).locator('article', { hasText: 'What is the source for this?' });
     await expect(card.locator('blockquote')).toHaveText('grew 12%');
-    await expect(card.getByText('Outdated')).toHaveCount(0);
+    await expect(card.getByText(/(Text|Figure) changed/)).toHaveCount(0);
     await expect.poll(() => highlightsIn(frame)).toBe(1);
     // The composer reset, and the frame's selection was dropped with it.
     await expect(panel(alice).getByLabel('Commenting on')).toHaveValue('document');
@@ -298,7 +298,7 @@ test.describe.serial('Framed pages — review comments through the frame bridge'
     await expect(
       panel(page)
         .locator('article', { hasText: 'What is the source for this?' })
-        .getByText('Outdated'),
+        .getByText(/(Text|Figure) changed/),
     ).toHaveCount(0);
     await expect.poll(() => highlightsIn(frameOf(page))).toBe(1);
 

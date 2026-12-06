@@ -32,7 +32,13 @@ const INTENT_LABEL: Record<CommentIntent, string> = {
 };
 
 export type ReviewPanelViewer =
-  | { readonly kind: 'principal'; readonly principalId: string; readonly canModerate: boolean }
+  | {
+      readonly kind: 'principal';
+      readonly principalId: string;
+      readonly canModerate: boolean;
+      /** Holds the `comment` action; without it the panel is read-and-resolve only. */
+      readonly canComment: boolean;
+    }
   | {
       readonly kind: 'reviewer';
       readonly reviewerId: string;
@@ -76,10 +82,7 @@ function AuthorLine({ c }: { c: CommentRecord }) {
 
 function AnchorSummary({ root }: { root: CommentRecord }) {
   const a = root.anchor;
-  const outdated =
-    root.anchorStatus === 'outdated' ? (
-      <Badge tone="warning">Outdated — text changed</Badge>
-    ) : null;
+  const outdated = root.anchorStatus === 'outdated';
   if (!a || a.kind === 'document') {
     return (
       <div class="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
@@ -94,14 +97,25 @@ function AnchorSummary({ root }: { root: CommentRecord }) {
         <span>
           On figure <code class="font-mono">{a.blockId}</code>
         </span>
-        {outdated}
+        {outdated ? <Badge tone="warning">Figure changed</Badge> : null}
+      </div>
+    );
+  }
+  if (outdated) {
+    return (
+      <div class="flex flex-col gap-1">
+        <blockquote class="line-clamp-3 border-l-2 border-warning pl-2 text-sm text-ink">
+          <span class="text-xs text-ink-muted">Was on:</span> <s>{a.quote}</s>
+        </blockquote>
+        <div>
+          <Badge tone="warning">Text changed</Badge>
+        </div>
       </div>
     );
   }
   return (
     <div class="flex flex-col gap-1">
       <blockquote class="line-clamp-3 border-l-2 border-warning pl-2 text-sm text-ink">{a.quote}</blockquote>
-      {outdated}
     </div>
   );
 }
@@ -147,15 +161,30 @@ function ThreadCard({
     isOwn(c, viewer) || (viewer.kind === 'principal' && viewer.canModerate);
   // Per-render id so a posted reply's text isn't carried over by the morph
   // (see Composer).
+  const canReply = viewer.kind === 'reviewer' || (viewer.kind === 'principal' && viewer.canComment);
+  const detailId = `comment-${root.id}-detail`;
+  const place =
+    !root.anchor || root.anchor.kind === 'document' || root.anchorStatus === 'outdated' ? 'general' : 'margin';
   const replyId = `reply-${root.id}-${crypto.randomUUID().slice(0, 8)}`;
   return (
     <article
       id={`comment-${root.id}`}
+      data-rm-place={place}
       tabindex={-1}
       class="flex flex-col gap-3 rounded-lg border border-border bg-surface-raised p-3 focus-visible:outline-2 focus-visible:outline-ring"
       aria-label={`Comment by ${root.author.name}`}
       {...anchorAttrs(root)}
     >
+      <button
+        type="button"
+        data-rm-summary
+        aria-expanded="true"
+        aria-controls={detailId}
+        class="rm-review-summary"
+      >
+        <span class="sr-only">Show thread by {root.author.name}</span>
+      </button>
+      <div data-rm-detail id={detailId} class="flex flex-col gap-3">
       <div class="flex flex-wrap items-center gap-2">
         {root.intent ? <Badge tone={root.intent === 'must_fix' ? 'danger' : 'neutral'}>{INTENT_LABEL[root.intent]}</Badge> : null}
         {resolved ? <Badge tone="success">Resolved · rev {root.resolvedRevision}</Badge> : null}
@@ -163,13 +192,20 @@ function ThreadCard({
           <Badge tone="info">Internal</Badge>
         ) : null}
       </div>
-      <AnchorSummary root={root} />
+      <div data-rm-more>
+        <AnchorSummary root={root} />
+      </div>
       <div class="flex flex-col gap-1">
         <AuthorLine c={root} />
-        <p class="whitespace-pre-wrap text-sm text-ink">{root.body}</p>
+        <p class="rm-review-body whitespace-pre-wrap text-sm text-ink">{root.body}</p>
+        {replies.length ? (
+          <p class="rm-review-count text-xs text-ink-muted">
+            {replies.length === 1 ? '1 reply' : `${replies.length} replies`}
+          </p>
+        ) : null}
       </div>
       {replies.length ? (
-        <ul class="flex flex-col gap-2 border-l border-border pl-3" aria-label="Replies">
+        <ul data-rm-more class="flex flex-col gap-2 border-l border-border pl-3" aria-label="Replies">
           {replies.map((r) => (
             <li class="flex flex-col gap-1">
               <AuthorLine c={r} />
@@ -185,8 +221,8 @@ function ThreadCard({
           ))}
         </ul>
       ) : null}
-      {viewer.kind !== 'needs_name' ? (
-        <form class="flex flex-col gap-2" data-on:submit={post(`${base}/comments/${root.id}/replies`)}>
+      {canReply ? (
+        <form data-rm-more class="flex flex-col gap-2" data-on:submit={post(`${base}/comments/${root.id}/replies`)}>
           <label for={replyId} class="sr-only">
             Reply to {root.author.name}
           </label>
@@ -199,7 +235,7 @@ function ThreadCard({
         </form>
       ) : null}
       {/* Sibling forms, never nested — the HTML parser drops a nested <form>. */}
-      <div class="flex flex-wrap items-center gap-3">
+      <div data-rm-more class="flex flex-wrap items-center gap-3">
         {canResolve ? (
           <form data-on:submit={post(`${base}/comments/${root.id}/resolve`)}>
             <input type="hidden" name="resolved" value={resolved ? '0' : '1'} />
@@ -215,6 +251,7 @@ function ThreadCard({
             </Button>
           </form>
         ) : null}
+      </div>
       </div>
     </article>
   );
@@ -266,7 +303,9 @@ function Composer({
       <FormField fieldId={`rm-review-body-${n}`} label="Comment" required>
         <Textarea id={`rm-review-body-${n}`} name="body" rows={4} required maxlength={MAX_COMMENT_CHARS} />
       </FormField>
-      <div class="grid grid-cols-2 gap-3">
+      <details data-rm-options class="flex flex-col gap-3">
+        <summary class="cursor-pointer text-sm text-ink-muted">Options</summary>
+        <div class="mt-3 grid grid-cols-2 gap-3">
         <FormField fieldId={`rm-review-intent-${n}`} label="Type">
           <Select id={`rm-review-intent-${n}`} name="intent">
             <option value="">Comment</option>
@@ -283,10 +322,16 @@ function Composer({
             </Select>
           </FormField>
         ) : null}
+        </div>
+      </details>
+      <div class="flex items-center gap-2">
+        <Button type="submit" size="sm">
+          Add comment
+        </Button>
+        <Button type="button" variant="ghost" size="sm" class="hidden" data-rm-cancel>
+          Cancel
+        </Button>
       </div>
-      <Button type="submit" size="sm">
-        Add comment
-      </Button>
     </form>
   );
 }
@@ -331,6 +376,7 @@ function NameForm({ base }: { base: string }) {
 export function ReviewPanel({ base, viewer, threads, blocks, flash }: ReviewPanelProps) {
   const open = threads.filter((t) => t.root.status !== 'resolved');
   const resolved = threads.filter((t) => t.root.status === 'resolved');
+  const readOnly = viewer.kind === 'principal' && !viewer.canComment;
   return (
     <aside
       id={REVIEW_PANEL_ID}
@@ -351,13 +397,20 @@ export function ReviewPanel({ base, viewer, threads, blocks, flash }: ReviewPane
         Comments ({open.length})
       </a>
       <header class="flex flex-col gap-2">
-        <h2 class="font-display text-lg text-ink">
-          Review <span class="text-sm font-normal text-ink-muted">· {open.length} open</span>
-        </h2>
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-display text-lg text-ink">
+            Review <span class="text-sm font-normal text-ink-muted">· {open.length} open</span>
+          </h2>
+          <Button type="button" variant="ghost" size="sm" class="hidden" data-rm-close-list>
+            Close comments
+          </Button>
+        </div>
         <p class="text-sm text-ink-muted">
           {viewer.kind === 'needs_name'
             ? 'Add your name below, then select any text in the page to comment on it.'
-            : 'Select any text in the page to comment on it, or leave a general comment below.'}
+            : readOnly
+              ? 'You can read and resolve comments here, but not add them.'
+              : 'Select any text in the page to comment on it, or leave a general comment below.'}
         </p>
         {viewer.kind === 'reviewer' ? <ReviewerHeader base={base} viewer={viewer} /> : null}
       </header>
@@ -373,7 +426,11 @@ export function ReviewPanel({ base, viewer, threads, blocks, flash }: ReviewPane
           {flash.message}
         </p>
       ) : null}
-      {viewer.kind === 'needs_name' ? <NameForm base={base} /> : <Composer base={base} viewer={viewer} blocks={blocks} />}
+      {viewer.kind === 'needs_name' ? (
+        <NameForm base={base} />
+      ) : readOnly ? null : (
+        <Composer base={base} viewer={viewer} blocks={blocks} />
+      )}
       <section class="flex flex-col gap-3" aria-label="Open comments">
         {open.length ? (
           open.map((t) => <ThreadCard base={base} thread={t} viewer={viewer} />)

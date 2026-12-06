@@ -242,6 +242,19 @@ describe('comments service (D55)', () => {
       ).rejects.toBeInstanceOf(ForbiddenError);
     });
 
+    it('reviewPanelData tells the panel whether the viewer may comment', async () => {
+      await grantItem(
+        db,
+        admin,
+        { subjectKind: 'principal', subjectId: other.id, documentId: docId, collection: 'reports', actions: ['read', 'update'] },
+        NOW,
+      );
+      const updater = await comments.reviewPanelData(db, asPrincipal(other), 'reports', docId, NOW);
+      expect(updater.canComment).toBe(false);
+      const commenter = await comments.reviewPanelData(db, asPrincipal(admin), 'reports', docId, NOW);
+      expect(commenter.canComment).toBe(true);
+    });
+
     it('a refused thread read names both routes in and is audited once', async () => {
       const err = await comments.listThreads(db, asPrincipal(other), 'reports', docId, {}, NOW).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(ForbiddenError);

@@ -164,7 +164,7 @@ export async function principalPanel(
   return (
     <ReviewPanel
       base={`/admin/c/${collection}/${documentId}/review`}
-      viewer={{ kind: 'principal', principalId: principal.id, canModerate: data.canModerate }}
+      viewer={{ kind: 'principal', principalId: principal.id, canModerate: data.canModerate, canComment: data.canComment }}
       threads={data.threads}
       blocks={data.blocks}
       flash={flash}
