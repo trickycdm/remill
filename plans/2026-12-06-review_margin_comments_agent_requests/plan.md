@@ -1,6 +1,6 @@
 # Review comments beside the text, and asking an agent from a thread (D67, D68)
 
-**Status: BUILT — 2026-12-06** · all 19 steps done and committed locally on a five-branch stack (not pushed); review pending
+**Status: BUILT AND REVIEWED — 2026-12-06** · all 19 steps done; review findings fixed (see `review.md`); committed locally on a branch stack, not pushed
 
 ## Bottom line
 
@@ -596,3 +596,9 @@ touches the MCP handler broadly and belongs with the agent-editing plan below.
 - 2026-12-06: branch layout as built — `feat/review-margin-1-foundations` → `-2-margin` →
   `-3-sheet` → `-4-frame` → `feat/review-agent-requests` (D68 server, D68 card UI, docs). The
   D67/D68 docs (step 19) are one commit at the tip rather than split across PRs 2 and 5.
+- 2026-12-06 (after review): a person resolving a thread clears its agent request; a read marks
+  seen only the threads it returned; "token caller" is decided by `tokenId`; the brief sanitises
+  every reviewer-controlled string, renders bodies as blockquotes and puts the author's standing
+  first; an open card has a visible close control and its toggle is labelled "Thread by NAME";
+  frame-opened controls are inert for 700ms and an open card on a framed page keeps its place;
+  `src/client` is type-checked by `bun run type-check`. Deferred items are in `review.md`.
