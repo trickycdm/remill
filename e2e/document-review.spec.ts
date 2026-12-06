@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Browser, type BrowserContext } from '@playwright/test';
+import { test, expect, request as pwRequest, type Page, type Browser, type BrowserContext } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { loginAsAdmin } from './helpers/auth';
 import { openShare, openNewLink, linkRow, linkUrl } from './helpers/share';
@@ -718,5 +718,127 @@ test.describe.serial('Document review — narrow screens: markers and the bottom
     await owner.setViewportSize({ width: 1280, height: 900 });
     await expect(owner.locator('.rm-review-marker')).toHaveCount(0);
     await expect.poll(levelDiff).toBeLessThanOrEqual(6);
+  });
+});
+
+// Asking an agent (D68): a person presses "Ask agent" on a thread; a read made
+// with an API token marks it seen, a reply made with one marks it answered.
+// Its own report and login bucket (SEC-2: one login here); the API token comes
+// from the connect wizard, minted through the same signed-in browser context.
+test.describe.serial('Document review — asking an agent (D68)', () => {
+  let ctx: BrowserContext;
+  let owner: Page;
+  let docId = '';
+  let token = '';
+  let reviewUrl = '';
+  const BODY = 'Please tighten this claim';
+
+  const card = (page: Page, text: string) => panel(page).locator('article', { hasText: text });
+  const api = async (baseURL: string, method: 'GET' | 'POST', path: string, data?: object) => {
+    const client = await pwRequest.newContext({
+      baseURL,
+      extraHTTPHeaders: { Authorization: `Bearer ${token}`, 'CF-Connecting-IP': '203.0.113.117' },
+    });
+    try {
+      const res = await client.fetch(path, { method, data });
+      expect(res.ok(), `${method} ${path} → ${res.status()}`).toBe(true);
+      return res.json();
+    } finally {
+      await client.dispose();
+    }
+  };
+
+  test.beforeAll(async ({ browser, baseURL }) => {
+    ctx = await browser.newContext({
+      reducedMotion: 'reduce',
+      viewport: { width: 1280, height: 900 },
+      extraHTTPHeaders: { 'CF-Connecting-IP': '203.0.113.117' },
+    });
+    owner = await ctx.newPage();
+    await loginAsAdmin(owner);
+    await owner.goto('/admin/c/reports/new');
+    await owner.getByLabel(/^title/i).fill(`Agent ask ${RUN}`);
+    await owner.getByLabel(/^page/i).fill(PAGE_HTML);
+    await owner.getByRole('button', { name: /Create Reports/i }).click();
+    await owner.waitForURL(/\/admin\/c\/reports\/doc_/);
+    docId = owner.url().split('/').pop()!;
+    await createReviewLink(owner, 'Rae', 'group');
+    reviewUrl = await linkUrl(owner, 'Review: Rae');
+
+    // An editor-role API token, minted in the connect wizard (shown once).
+    const wizard = await ctx.newPage();
+    await wizard.goto('/admin/access/connect');
+    await wizard.getByLabel('What are you connecting?').selectOption('rest');
+    await wizard.getByLabel('Agent name').fill(`ask-bot-${RUN}`);
+    await wizard.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(wizard.getByText('Access token — copy it now')).toBeVisible();
+    token = ((await wizard.getByText(/^rmk_/).first().textContent()) ?? '').trim();
+    expect(token).toMatch(/^rmk_/);
+    await wizard.close();
+    expect(baseURL).toBeTruthy();
+
+    await owner.goto(`/reports/${docId}?preview=1&review=1`);
+    await expect(pill(owner)).toBeVisible();
+  });
+  test.afterAll(async () => {
+    await ctx.close();
+  });
+
+  test('"Ask agent" shows "Waiting for an agent", on the open card and the compact one', async () => {
+    await commentOnSelection(owner, 'grew 12%', BODY);
+    const thread = await openThread(owner, BODY);
+    await expect(thread.locator('.rm-review-agent')).toHaveCount(0);
+    await thread.getByRole('button', { name: 'Ask agent' }).click();
+    await expect(panel(owner).getByRole('status')).toHaveText('Asked an agent.');
+    const after = card(owner, BODY);
+    await expect(after.locator('.rm-review-agent')).toHaveText('Waiting for an agent');
+    await expect(after.getByRole('button', { name: 'Cancel request' })).toBeVisible();
+    // Compact: close the card (Escape — an open card's toggle is hidden); the
+    // status line stays.
+    await after.focus();
+    await owner.keyboard.press('Escape');
+    await expect(after).not.toHaveAttribute('data-rm-open', '');
+    await expect(after.locator('.rm-review-agent')).toBeVisible();
+  });
+
+  test('a read with an API token marks it seen', async ({ baseURL }) => {
+    const threads = await api(baseURL!, 'GET', `/api/c/reports/${docId}/comments`);
+    expect(threads.data.find((t: { root: { body: string } }) => t.root.body === BODY).root.agent.state).toBe('requested');
+    await owner.reload();
+    await expect(card(owner, BODY).locator('.rm-review-agent')).toHaveText(new RegExp(`^Seen by ask-bot-${RUN}$`));
+  });
+
+  test('a reply made with an API token marks it answered, and offers "Ask again"', async ({ baseURL }) => {
+    const threads = await api(baseURL!, 'GET', `/api/c/reports/${docId}/comments`);
+    const id = threads.data.find((t: { root: { body: string } }) => t.root.body === BODY).root.id;
+    await api(baseURL!, 'POST', `/api/c/reports/${docId}/comments/${id}/replies`, { body: 'Tightened in rev 2.' });
+    await owner.reload();
+    const thread = await openThread(owner, BODY);
+    await expect(thread.locator('.rm-review-agent')).toHaveText(new RegExp(`^Answered by ask-bot-${RUN}$`));
+    await thread.getByRole('button', { name: 'Ask again' }).click();
+    await expect(card(owner, BODY).locator('.rm-review-agent')).toHaveText('Waiting for an agent');
+  });
+
+  test('a reviewer sees a shared thread that was asked of an agent, but no agent line', async ({ browser }) => {
+    // Ask from the composer checkbox, on a thread shared with reviewers.
+    await showAllComments(owner);
+    const p = panel(owner);
+    await p.getByRole('textbox', { name: /^Comment/ }).fill('Shared and asked');
+    const options = p.locator('details[data-rm-options]').first();
+    if (!(await options.evaluate((d) => (d as HTMLDetailsElement).open))) {
+      await options.getByText('Options', { exact: true }).click();
+    }
+    await p.getByLabel('Visible to').selectOption({ label: 'Reviewers too' });
+    await p.getByLabel('Ask an agent to handle this').check();
+    await p.getByRole('button', { name: 'Add comment' }).click();
+    await expect(p.getByRole('status')).toHaveText('Comment added.');
+    await expect(card(owner, 'Shared and asked').locator('.rm-review-agent')).toHaveText('Waiting for an agent');
+    await hideAllComments(owner);
+
+    const reviewer = await reviewerPage(browser, reviewUrl);
+    await expect(reviewer.locator('article', { hasText: 'Shared and asked' })).toHaveCount(1);
+    await expect(reviewer.locator('.rm-review-agent')).toHaveCount(0);
+    await expect(reviewer.getByRole('button', { name: /Ask agent|Ask again|Cancel request/ })).toHaveCount(0);
+    await reviewer.context().close();
   });
 });

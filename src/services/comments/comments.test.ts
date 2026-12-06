@@ -601,6 +601,14 @@ describe('comments service (D55)', () => {
       ).resolves.toBeTruthy();
     });
 
+    it('a reviewer cannot start a thread with askAgent, even with a forged form', async () => {
+      const alice = await personalReviewer('group', 'Alice');
+      await expect(
+        comments.createThread(db, alice, 'reports', docId, { body: 'sneaky', askAgent: true }, NOW),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+      expect(await agentEvents()).toBe(0);
+    });
+
     it('the requested filter keeps requested and seen, drops answered and unasked', async () => {
       const plain = await thread();
       const ask = await thread(true);

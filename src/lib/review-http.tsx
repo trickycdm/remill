@@ -51,6 +51,9 @@ export function commentInputFromForm(form: Record<string, unknown>): comments.Ne
     body: str('body'),
     intent: str('intent') || undefined,
     visibility: str('visibility') || undefined,
+    // The service refuses this from anyone who may not ask (reviewers, API
+    // tokens); the reviewer route also drops it before the call.
+    askAgent: str('askAgent') !== '' ? true : undefined,
   };
 }
 

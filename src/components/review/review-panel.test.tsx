@@ -116,3 +116,70 @@ describe('ReviewPanel — thread cards and composer', () => {
     expect(details).toContain('name="visibility"');
   });
 });
+
+describe('ReviewPanel — asking an agent (D68)', () => {
+  const agent = (state: 'requested' | 'seen' | 'answered') => ({
+    state,
+    requestedBy: 'p',
+    requestedAt: '2026-12-01T00:00:00.000Z',
+    principalId: state === 'requested' ? null : 'agt_1',
+    name: state === 'requested' ? null : 'Claude',
+    seenAt: null,
+  });
+  const withAgent = (state: 'requested' | 'seen' | 'answered' | null) => ({
+    ...root('c1', TEXT),
+    agent: state ? agent(state) : null,
+  });
+  const askForm = (html: string) => html.match(/<form[^>]*\/comments\/c1\/agent[^>]*>[\s\S]*?<\/form>/)?.[0] ?? '';
+  const nonModerator: ReviewPanelViewer = { kind: 'principal', principalId: 'p', canModerate: false, canComment: true };
+
+  it.each([
+    ['requested', 'Waiting for an agent', 'Cancel request', 'name="on" value="0"'],
+    ['seen', 'Seen by Claude', 'Cancel request', 'name="on" value="0"'],
+    ['answered', 'Answered by Claude', 'Ask again', 'name="on" value="1"'],
+  ] as const)('%s: shows its line (compact too) and the matching button', (state, line, button, on) => {
+    const html = render(principal(true), [withAgent(state)]);
+    expect(html).toContain(line);
+    expect(html).toContain(`data-rm-agent-state="${state}"`);
+    expect(html.match(/<p class="rm-review-agent[^>]*>/)?.[0]).not.toContain('data-rm-more');
+    expect(askForm(html)).toContain(button);
+    expect(askForm(html)).toContain(on);
+  });
+
+  it('no agent: no line, and an "Ask agent" button that posts on=1', () => {
+    const html = render(principal(true), [withAgent(null)]);
+    expect(html).not.toContain('rm-review-agent');
+    expect(askForm(html)).toContain('Ask agent');
+    expect(askForm(html)).toContain('name="on" value="1"');
+  });
+
+  it('a principal who may not update sees the line but no ask form', () => {
+    const html = render(nonModerator, [withAgent('seen')]);
+    expect(html).toContain('Seen by Claude');
+    expect(html).not.toContain('/agent');
+    expect(html).not.toContain('Cancel request');
+  });
+
+  it('a reviewer sees neither the line nor the form', () => {
+    const html = render(
+      { kind: 'reviewer', reviewerId: 'rvw_1', name: 'Rae', mode: 'group', done: false },
+      [withAgent('requested')],
+    );
+    expect(html).not.toContain('rm-review-agent');
+    expect(html).not.toContain('Waiting for an agent');
+    expect(html).not.toContain('/agent');
+  });
+
+  it('the composer offers "Ask an agent" only to a moderating principal', () => {
+    expect(render(principal(true), [])).toContain('name="askAgent"');
+    expect(render(nonModerator, [])).not.toContain('name="askAgent"');
+    expect(
+      render({ kind: 'reviewer', reviewerId: 'rvw_1', name: 'Rae', mode: 'group', done: false }, []),
+    ).not.toContain('name="askAgent"');
+  });
+
+  it('a resolved thread offers no ask form', () => {
+    const html = render(principal(true), [{ ...withAgent('answered'), status: 'resolved' }]);
+    expect(html).not.toContain('/agent');
+  });
+});

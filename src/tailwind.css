@@ -314,6 +314,10 @@
 .rm-review-count {
   display: none;
 }
+/* The agent status line (D68) stays on compact cards; just a quiet marker. */
+.rm-review-agent {
+  line-height: 1.25;
+}
 [data-rm-commented] {
   outline: 2px dashed var(--color-warning);
   outline-offset: 4px;

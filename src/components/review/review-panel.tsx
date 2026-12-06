@@ -19,7 +19,7 @@
 import type { CommentRecord, CommentIntent } from '@/db/queries/comments';
 import type { CommentThread, ReviewMode } from '@/services/comments';
 import { COMMENT_INTENTS, MAX_COMMENT_CHARS, MAX_REVIEWER_NAME_CHARS } from '@/services/comments';
-import { Badge, Button, FormField, Input, Select, Textarea } from '@/components/ui';
+import { Badge, Button, Checkbox, FormField, Input, Select, Textarea } from '@/components/ui';
 
 export const REVIEW_PANEL_ID = 'rm-review-panel';
 
@@ -145,6 +145,20 @@ function anchorAttrs(root: CommentRecord): Record<string, string> {
   return attrs;
 }
 
+/** The quiet agent status under a thread's text (D68) — people only; visible
+ *  on compact cards too. */
+function AgentLine({ agent }: { agent: NonNullable<CommentRecord['agent']> }) {
+  const who = agent.name ?? 'an agent';
+  const text =
+    agent.state === 'requested' ? 'Waiting for an agent' : agent.state === 'seen' ? `Seen by ${who}` : `Answered by ${who}`;
+  return (
+    <p class="rm-review-agent flex items-center gap-1.5 text-xs text-ink-muted" data-rm-agent-state={agent.state}>
+      <span aria-hidden="true" class="size-1.5 shrink-0 rounded-full bg-pop" />
+      {text}
+    </p>
+  );
+}
+
 function ThreadCard({
   base,
   thread,
@@ -157,6 +171,8 @@ function ThreadCard({
   const { root, replies } = thread;
   const resolved = root.status === 'resolved';
   const canResolve = viewer.kind === 'principal';
+  const agent = viewer.kind === 'principal' ? root.agent : null;
+  const canAsk = viewer.kind === 'principal' && viewer.canModerate && !resolved;
   const canDelete = (c: CommentRecord) =>
     isOwn(c, viewer) || (viewer.kind === 'principal' && viewer.canModerate);
   // Per-render id so a posted reply's text isn't carried over by the morph
@@ -205,6 +221,7 @@ function ThreadCard({
             {replies.length === 1 ? '1 reply' : `${replies.length} replies`}
           </p>
         ) : null}
+        {agent ? <AgentLine agent={agent} /> : null}
       </div>
       {replies.length ? (
         <ul data-rm-more class="flex flex-col gap-2 border-l border-border pl-3" aria-label="Replies">
@@ -243,6 +260,14 @@ function ThreadCard({
             <input type="hidden" name="resolved" value={resolved ? '0' : '1'} />
             <Button type="submit" size="sm" variant="ghost">
               {resolved ? 'Reopen' : 'Resolve'}
+            </Button>
+          </form>
+        ) : null}
+        {canAsk ? (
+          <form data-on:submit={post(`${base}/comments/${root.id}/agent`)}>
+            <input type="hidden" name="on" value={agent?.state === 'requested' || agent?.state === 'seen' ? '0' : '1'} />
+            <Button type="submit" size="sm" variant="ghost">
+              {!agent ? 'Ask agent' : agent.state === 'answered' ? 'Ask again' : 'Cancel request'}
             </Button>
           </form>
         ) : null}
@@ -323,6 +348,12 @@ function Composer({
               <option value="shared">Reviewers too</option>
             </Select>
           </FormField>
+        ) : null}
+        {viewer.kind === 'principal' && viewer.canModerate ? (
+          <label class="col-span-2 flex items-center gap-2 text-sm text-ink" for={`rm-review-ask-${n}`}>
+            <Checkbox id={`rm-review-ask-${n}`} name="askAgent" value="1" />
+            Ask an agent to handle this
+          </label>
         ) : null}
         </div>
       </details>
