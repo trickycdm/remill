@@ -16,18 +16,22 @@
  *      get a `data-rm-commented` outline.
  *   3. Navigation between the two: hover/focus a card to emphasise its passage;
  *      click a highlighted passage to jump to its card.
- *   4. The margin layout (D67). On wide screens, with the text in this page, the
- *      island sets `rm-review-margin` on <body> and places each open thread's
- *      card level with its passage (src/lib/review-layout.ts resolves overlaps),
- *      compact until opened; the floating "Comment" button opens the composer at
- *      the selection. Layout state lives on <body> and in island variables —
+ *   4. The margin layout (D67). From 1024px the island sets `rm-review-margin`
+ *      on <body> and places each open thread's card level with its passage
+ *      (src/lib/review-layout.ts resolves overlaps), compact until opened; the
+ *      floating "Comment" button opens the composer at the selection. For a
+ *      framed page the column sits beside the iframe instead of beside the text,
+ *      and a card whose passage is scrolled out of the frame is counted in an
+ *      "n above / n below" button.
  *   5. The sheet layout (D67). Below 1024px the island sets `rm-review-sheet`:
- *      the document is all the reader sees, with a small marker at the right of
- *      each commented line; markers, highlighted passages, the pill and the
- *      floating "Comment" button open the panel as a bottom sheet.
- *      Layout state lives on <body> and in island variables —
- *      every review response morphs the whole panel, which wipes attributes and
- *      inline styles the island set on it, so they are re-applied after each morph.
+ *      the document is all the reader sees, and the panel is a bottom sheet
+ *      opened by the pill, the floating "Comment" button, a highlighted passage
+ *      or (where the text is in this page) a small marker at the commented line.
+ *      The sheet shows one thread's cards, the composer alone, or everything.
+ *
+ * Layout state lives on <body> and in island variables: every review response
+ * morphs the whole panel, which wipes attributes and inline styles the island
+ * set on it, so they are re-applied after each morph.
  *
  * WHERE the document is differs by render mode, behind one `ReviewDocument`:
  *   - `domDocument` — the annotatable fields (`[data-rm-field]`) sit in this
@@ -38,7 +42,8 @@
  *     postMessage. Everything arriving from the frame is untrusted and
  *     validated (src/lib/frame/messages.ts).
  *
- * Excluded from the server tsconfig (see tsconfig `exclude`) — runs in the browser.
+ * Excluded from the server tsconfig (see tsconfig `exclude`) — runs in the browser,
+ * and is type-checked by tsconfig.client.json.
  */
 
 import { SKIPPED_TAGS } from '../lib/anchor/text';
@@ -68,6 +73,10 @@ interface Selected {
   readonly selectionTop: number;
 }
 
+/** Smooth scrolling, unless the reader asked for less motion. */
+const scrollBehavior = (): ScrollBehavior =>
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+
 /** The document under review, wherever it lives. */
 interface ReviewDocument {
   onSelection(cb: (selected: Selected | null) => void): void;
@@ -75,7 +84,9 @@ interface ReviewDocument {
   activate(id: string | null): void;
   /** Scroll a thread's passage into view. */
   reveal(id: string): void;
-  onPassageClick(cb: (id: string) => void): void;
+  /** `untrusted`: the click was reported by a sandboxed frame (the author's
+   *  scripts can send it too), not seen by the shell. */
+  onPassageClick(cb: (id: string, untrusted?: boolean) => void): void;
   clearSelection(): void;
   /** Viewport coordinates of each painted thread's passage or commented block;
    *  threads that could not be located are omitted. */
@@ -162,7 +173,7 @@ function domDocument(): ReviewDocument {
 
     reveal(id) {
       const el = ranges.get(id)?.startContainer.parentElement ?? blocks.get(id);
-      el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el?.scrollIntoView({ block: 'center', behavior: scrollBehavior() });
       activate(id);
     },
 
@@ -210,7 +221,8 @@ function domDocument(): ReviewDocument {
 function frameDocument(iframe: HTMLIFrameElement): ReviewDocument {
   const field = iframe.getAttribute('data-rm-field') ?? '';
   let onSelection: (selected: Selected | null) => void = () => {};
-  let onPassageClick: (id: string) => void = () => {};
+  let onPassageClick: (id: string, untrusted?: boolean) => void = () => {};
+  let focusSeen = false;
   let threads: readonly PaintThread[] = [];
   let active: string | null = null;
   // The last positions the bridge reported (frame viewport coordinates), kept
@@ -232,10 +244,16 @@ function frameDocument(iframe: HTMLIFrameElement): ReviewDocument {
       send({ rm: SHELL_MESSAGE, type: 'paint', threads });
       send({ rm: SHELL_MESSAGE, type: 'activate', id: active });
     } else if (message.type === 'focus') {
-      onPassageClick(message.id);
+      // One per animation frame at most: a flood of forged `focus` messages
+      // must not keep re-opening cards under the reader's pointer.
+      if (focusSeen) return;
+      focusSeen = true;
+      requestAnimationFrame(() => void (focusSeen = false));
+      onPassageClick(message.id, true);
     } else if (message.type === 'positions') {
-      // Untrusted: ids the shell never asked to paint are dropped, and the
-      // layout clamps whatever remains inside the review column.
+      // Untrusted: ids the shell never asked to paint are dropped, the layout
+      // clamps whatever remains inside the review column — and it is only
+      // STORED here; the shell lays out at most once per animation frame.
       const known = new Set(threads.map((t) => t.id));
       positions = new Map(
         message.positions.filter((p) => known.has(p.id)).map((p) => [p.id, { top: p.top, bottom: p.bottom }]),
@@ -330,21 +348,37 @@ function mount(panelId: string): void {
   const body = document.body;
   const panel = () => document.getElementById(panelId);
   const composerEl = () => document.querySelector<HTMLFormElement>('[data-rm-composer]');
-  const cardEl = (id: string) => document.getElementById(`comment-${id}`);
+  /** A thread card — and only that: ids reach here from frame messages and the
+   *  URL hash, and `comment-<id>-detail` or an author's own element could match. */
+  const cardEl = (id: string): HTMLElement | null => {
+    const el = document.getElementById(`comment-${id}`);
+    return el && el.matches('[data-rm-thread]') && panel()?.contains(el) ? el : null;
+  };
 
   // The layout is chosen by classes on <body> (see the file header). A framed
   // page adds `rm-review-framed`: its panel is a column beside the iframe (a
   // flex sibling), not one beside #main-content.
   const isMargin = () => body.classList.contains('rm-review-margin');
   const isSheet = () => body.classList.contains('rm-review-sheet');
-  /** Either island layout is on (not framed, not without JavaScript). */
-  const isActive = () => isMargin() || isSheet();
   const isList = () => body.classList.contains('rm-review-list');
   /** The margin column is showing: cards sit beside their passages. */
   const inMargin = () => isMargin() && !isList();
 
   /** The open card's thread id, or the literal 'composer'. */
   let activeId: string | null = null;
+  /** Which passage is emphasised now (so hovering does not repeat the work). */
+  let lastActive: string | null | undefined;
+  const activate = (id: string | null): void => {
+    lastActive = id;
+    doc.activate(id);
+  };
+  /** A framed card keeps the place it had when it opened: later `positions`
+   *  messages (untrusted) must not slide it from under the pointer. */
+  let frozen: { id: string; top: number } | null = null;
+  /** Actions on the panel are inert for a moment after a FRAME message opened
+   *  something — see `guardActions`. */
+  let guardUntil = 0;
+  let guardTimer = 0;
   /** The composer's desired top in DOCUMENT coordinates (the page may scroll
    *  between a selection and the click that opens the composer). */
   let composerTop: number | null = null;
@@ -580,7 +614,10 @@ function mount(panelId: string): void {
       // Threads with no passage (whole-document comments, text that is gone)
       // collect at the top of the column.
       let top = (r?.top ?? panelRect.top) - panelRect.top;
-      if (frameBox && r && id === activeId) top = clampTop(top, el.offsetHeight);
+      if (frameBox && r && id === activeId) {
+        top = frozen && frozen.id === id ? frozen.top : top;
+        top = clampTop(top, el.offsetHeight);
+      }
       items.push({ id, top, height: el.offsetHeight });
     }
     const composerOpen = !!composer && activeId === 'composer' && composerTop !== null;
@@ -598,14 +635,35 @@ function mount(panelId: string): void {
     const placed = items.map((item) => ({ item, top: tops.get(item.id) ?? 0 }));
     if (framed) {
       // Nothing, whatever frame data said, leaves the column or covers an edge
-      // button: from the bottom up, pull cards back inside [minTop, maxBottom],
-      // keeping them apart where there is room.
+      // button. The open card (or composer) stays exactly where it was placed
+      // — positions from the frame must not slide it from under the pointer —
+      // and the rest are arranged around it, inside [minTop, maxBottom].
       placed.sort((a, b) => a.top - b.top);
-      let limit = maxBottom;
-      for (let i = placed.length - 1; i >= 0; i--) {
-        const entry = placed[i]!;
-        entry.top = Math.max(minTop, Math.min(entry.top, limit - entry.item.height));
-        limit = entry.top - 8;
+      const at = placed.findIndex((e) => e.item.id === activeId);
+      const fit = (e: { item: StackItem; top: number }) =>
+        Math.min(Math.max(e.top, minTop), Math.max(minTop, maxBottom - e.item.height));
+      if (at >= 0) {
+        const open = placed[at]!;
+        open.top = clampTop(items.find((i) => i.id === open.item.id)!.top, open.item.height);
+        let limit = open.top - 8;
+        for (let i = at - 1; i >= 0; i--) {
+          const e = placed[i]!;
+          e.top = Math.max(minTop, Math.min(e.top, limit - e.item.height));
+          limit = e.top - 8;
+        }
+        limit = open.top + open.item.height + 8;
+        for (let i = at + 1; i < placed.length; i++) {
+          const e = placed[i]!;
+          e.top = fit({ item: e.item, top: Math.max(e.top, limit) });
+          limit = e.top + e.item.height + 8;
+        }
+      } else {
+        let limit = maxBottom;
+        for (let i = placed.length - 1; i >= 0; i--) {
+          const e = placed[i]!;
+          e.top = Math.max(minTop, Math.min(e.top, limit - e.item.height));
+          limit = e.top - 8;
+        }
       }
     }
     for (const { item, top } of placed) {
@@ -628,10 +686,9 @@ function mount(panelId: string): void {
       layout();
     });
   };
-  // A frame's positions arrive already throttled to one per animation frame
-  // (by the bridge): laying out at once keeps a card one frame behind its
-  // passage while the frame scrolls, not two.
-  doc.onLayout(framed ? layout : scheduleLayout);
+  // Positions from a frame are untrusted and can arrive in floods: they are
+  // only stored, and the layout runs at most once per animation frame.
+  doc.onLayout(scheduleLayout);
   // Cards change height when opened, and the composer when typed into.
   const sizes = new ResizeObserver(scheduleLayout);
   function observeSizes(): void {
@@ -647,26 +704,21 @@ function mount(panelId: string): void {
   const paint = () => {
     doc.paint(threadsOf(panel()));
     layout();
-    doc.activate(restingId());
+    activate(restingId());
   };
 
   // ── The pill and the full list ──────────────────────────────────────────
-  /** In the margin layout the pill is a button that toggles the list; its
-   *  attributes are wiped by each morph, so this runs after every one. */
+  /** The pill is a button that toggles the list; its attributes are wiped by
+   *  each morph, so this runs after every one. */
   function syncPill(): void {
     const pill = panel()?.querySelector<HTMLElement>('[data-rm-jump]');
     if (!pill) return;
-    if (isActive()) {
-      pill.setAttribute('role', 'button');
-      pill.setAttribute('aria-expanded', String(isList()));
-    } else {
-      pill.removeAttribute('role');
-      pill.removeAttribute('aria-expanded');
-    }
+    pill.setAttribute('role', 'button');
+    pill.setAttribute('aria-expanded', String(isList()));
   }
 
   function setList(open: boolean, moveFocus = true, opener?: Element | null): void {
-    if (!isActive() || isList() === open) return;
+    if (isList() === open) return;
     if (open && isSheet()) {
       const a = opener ?? document.activeElement;
       listOpener = a && a !== body ? a : null;
@@ -706,9 +758,18 @@ function mount(panelId: string): void {
     // A wide reader who has not named themselves yet starts in the full list,
     // where the name form is; on a phone the sheet stays closed until asked for.
     if (mode === 'margin' && hadNameForm) body.classList.add('rm-review-list');
+    frozen = null;
+    activate(null);
     syncPill();
     applyOpenState();
     layout();
+    // Focus must not be left on a control the new layout just hid.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused !== body && focused.getClientRects().length === 0) {
+      const pill = panel()?.querySelector<HTMLElement>('[data-rm-jump]');
+      if (pill && pill.getClientRects().length) pill.focus({ preventScroll: true });
+      else focused.blur();
+    }
   }
 
   // ── Selection → composer ────────────────────────────────────────────────
@@ -719,11 +780,20 @@ function mount(panelId: string): void {
     'fixed z-50 hidden rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg shadow-md';
   document.body.append(floating);
 
+  /** The selection the composer is currently filled from (null: none). */
+  let composerSelected: Selected | null = null;
+  /** Set text only when it differs: the panel is observed, and a write fires
+   *  the island's own observer. */
+  const setText = (el: HTMLElement, text: string) => {
+    if (el.textContent !== text) el.textContent = text;
+  };
+
   /** Write the selection into the composer's hidden anchor, target and preview. */
   function fillComposer(selected: Selected): void {
     const form = composerEl();
     const input = form?.querySelector<HTMLInputElement>('[data-rm-anchor-input]');
     if (!form || !input) return;
+    composerSelected = selected;
     input.value = JSON.stringify(selected.anchor);
     const option = form.querySelector<HTMLOptionElement>('[data-rm-selection-option]');
     const select = option?.parentElement as HTMLSelectElement | null;
@@ -733,13 +803,14 @@ function mount(panelId: string): void {
     }
     const preview = form.querySelector<HTMLElement>('[data-rm-quote-preview]');
     if (preview) {
-      preview.textContent = selected.quote;
+      setText(preview, selected.quote);
       preview.classList.remove('hidden');
     }
   }
 
   /** Back to "the whole document": no selection captured. */
   function resetComposer(): void {
+    composerSelected = null;
     const form = composerEl();
     if (!form) return;
     const input = form.querySelector<HTMLInputElement>('[data-rm-anchor-input]');
@@ -752,14 +823,18 @@ function mount(panelId: string): void {
     }
     const preview = form.querySelector<HTMLElement>('[data-rm-quote-preview]');
     if (preview) {
-      preview.textContent = '';
+      setText(preview, '');
       preview.classList.add('hidden');
     }
   }
 
+  /** Nobody can comment here (no composer, no name form): a read-and-resolve
+   *  viewer gets no "Comment" button. */
+  const canStartComment = () => !!composerEl() || !!panel()?.querySelector('[data-rm-name-form]');
+
   doc.onSelection((selected) => {
-    pending = selected;
-    if (!selected) {
+    pending = selected && canStartComment() ? selected : null;
+    if (!pending || !selected) {
       floating.classList.add('hidden');
       return;
     }
@@ -799,6 +874,9 @@ function mount(panelId: string): void {
     composerOpener = null;
   }
 
+  const composerHasText = () =>
+    !!composerEl()?.querySelector<HTMLTextAreaElement>('textarea[name=body]')?.value.trim();
+
   /** The floating button, or its keyboard chord. */
   function requestComment(): void {
     floating.classList.add('hidden');
@@ -814,7 +892,7 @@ function mount(panelId: string): void {
     const form = composerEl();
     const target = form?.querySelector<HTMLTextAreaElement>('textarea[name=body]') ??
       panel()?.querySelector<HTMLInputElement>('input[name=name]');
-    target?.scrollIntoView({ block: 'center' });
+    target?.scrollIntoView({ block: 'center', behavior: scrollBehavior() });
     target?.focus();
     if (!form && pending) target?.setAttribute('placeholder', 'Add your name first, then comment');
   }
@@ -823,61 +901,77 @@ function mount(panelId: string): void {
   floating.addEventListener('click', requestComment);
 
   // ── Highlights + navigation ─────────────────────────────────────────────
-  /** Open a thread: in the margin column, level with its passage; otherwise
-   *  (resolved thread, list layout, narrow, framed) scroll to it. */
-  function openCard(id: string, opener?: Element | null, group: string[] = [id]): void {
+  /** Make the panel's actions inert for 700ms (the CSS keys on `data-rm-guard`).
+   *  Used when a FRAME message — which the author's scripts can forge — opened
+   *  a card or the sheet, so a click already on its way cannot land on a button
+   *  that appeared under the pointer. The attribute is re-applied after a morph. */
+  function guardActions(): void {
+    guardUntil = Date.now() + 700;
+    panel()?.setAttribute('data-rm-guard', '');
+    window.clearTimeout(guardTimer);
+    guardTimer = window.setTimeout(() => panel()?.removeAttribute('data-rm-guard'), 700);
+  }
+
+  /** Open a thread. Sheet: the bottom sheet, on that thread's group. Margin
+   *  column: the card, level with its passage. Otherwise (a resolved thread)
+   *  the full list, scrolled to it. */
+  function openCard(id: string, opener?: Element | null, group: string[] = [id], untrusted = false): void {
     const card = cardEl(id);
     if (!card) return;
+    if (untrusted) guardActions();
     if (isSheet()) {
-      // Below 1024px a thread opens in the bottom sheet, showing only it (and
-      // the others on its line), scrolled to the top.
       showSheet('focus', group, opener);
       card.closest('details')?.setAttribute('open', '');
       panel()!.scrollTop = 0;
       card.scrollIntoView({ block: 'start' });
       card.focus({ preventScroll: true });
-      doc.activate(id);
+      activate(id);
       return;
     }
     if (inMargin() && card.matches('[data-rm-status=open]')) {
       activeId = id;
+      frozen = null;
       applyOpenState();
       layout();
-      doc.activate(id);
+      // A framed card then stays where it was placed (see `frozen`).
+      if (framed) frozen = { id, top: parseFloat(card.style.top) || 0 };
+      activate(id);
       card.focus({ preventScroll: true });
       const r = doc.rects().get(id);
       if (r) {
         const bounds = iframe ? iframe.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
         if (r.bottom < bounds.top || r.top > bounds.bottom) doc.reveal(id);
       } else {
-        card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        card.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() });
       }
       return;
     }
     // A resolved thread is not in the margin column: show the full list.
     if (inMargin()) setList(true, false);
     card.closest('details')?.setAttribute('open', '');
-    card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    card.scrollIntoView({ block: 'center', behavior: scrollBehavior() });
     card.focus({ preventScroll: true });
-    doc.activate(id);
+    activate(id);
   }
 
   function closeCard(card: Element): void {
     activeId = null;
+    frozen = null;
     applyOpenState();
     layout();
     card.querySelector<HTMLElement>('[data-rm-summary]')?.focus({ preventScroll: true });
-    doc.activate(null);
+    activate(null);
   }
 
   // Card → passage.
   document.addEventListener('mouseover', (e) => {
     const card = (e.target as Element | null)?.closest?.('[data-rm-thread]');
-    doc.activate(card?.getAttribute('data-rm-thread') ?? restingId());
+    const next = card?.getAttribute('data-rm-thread') ?? restingId();
+    if (next !== lastActive) activate(next);
   });
   document.addEventListener('focusin', (e) => {
     const card = (e.target as Element | null)?.closest?.('[data-rm-thread]');
-    if (card) doc.activate(card.getAttribute('data-rm-thread'));
+    if (card) activate(card.getAttribute('data-rm-thread'));
   });
   document.addEventListener('click', (e) => {
     const target = e.target as Element | null;
@@ -894,8 +988,9 @@ function mount(panelId: string): void {
       target !== floating
     ) {
       activeId = null;
+      frozen = null;
       applyOpenState();
-      doc.activate(null);
+      activate(null);
       // Not synchronously: collapsing the card can shrink the page, and the
       // passage-click handler that follows must still hit-test the click where
       // the reader made it.
@@ -924,13 +1019,17 @@ function mount(panelId: string): void {
     }
     const summary = target?.closest?.('[data-rm-summary]');
     if (summary) {
-      const id = summary.closest('[data-rm-thread]')?.getAttribute('data-rm-thread');
-      if (id) openCard(id);
+      const thread = summary.closest('[data-rm-thread]');
+      const id = thread?.getAttribute('data-rm-thread');
+      // An open card's toggle is its close control.
+      if (thread?.hasAttribute('data-rm-open')) return closeCard(thread);
+      // A half-written comment is not replaced by opening another card.
+      if (id && !(activeId === 'composer' && composerHasText())) openCard(id);
       return;
     }
     if (target?.closest?.('[data-rm-cancel]')) return closeComposer();
     const jump = target?.closest?.('[data-rm-jump]');
-    if (jump && isActive()) {
+    if (jump) {
       e.preventDefault();
       // The banner's "Go to comments" always opens; the pill toggles.
       return setList(jump.getAttribute('data-rm-jump') === 'open' ? true : !isList());
@@ -947,7 +1046,7 @@ function mount(panelId: string): void {
     const target = e.target as Element | null;
     // Space on the pill (an anchor made a button): Enter already clicks it.
     const jump = target?.closest?.('[data-rm-jump]');
-    if (e.key === ' ' && isActive() && jump) {
+    if (e.key === ' ' && jump) {
       e.preventDefault();
       return setList(jump.getAttribute('data-rm-jump') === 'open' ? true : !isList());
     }
@@ -967,28 +1066,123 @@ function mount(panelId: string): void {
         e.preventDefault();
         return closeCard(card);
       }
-    } else if (isActive() && isList() && panel()?.contains(target)) {
+    } else if (isList() && panel()?.contains(target)) {
       setList(false);
     }
   });
-  // Passage → card.
-  doc.onPassageClick((id) => openCard(id));
+  // Passage → card. Never over an open composer: a draft must survive a click
+  // on the text it may be about (or a forged frame message naming a thread).
+  doc.onPassageClick((id, untrusted) => {
+    if (activeId === 'composer') return;
+    openCard(id, null, [id], untrusted);
+  });
 
   // ── After every panel morph ─────────────────────────────────────────────
   // A posted comment consumes the reader's selection: once the panel comes
   // back with a fresh composer, drop the selection so it isn't re-applied to
-  // the next comment. A reply posted inside a card must leave it open.
+  // the next comment. A FAILED post (the response carries an alert) must not:
+  // the draft, the selection and the open composer come back as they were. A
+  // reply posted inside a card leaves it open.
+  interface Draft {
+    readonly text: string;
+    readonly target: string;
+    readonly intent: string;
+    readonly visibility: string;
+    readonly ask: boolean;
+    readonly optionsOpen: boolean;
+    readonly selected: Selected | null;
+    readonly wasOpen: boolean;
+  }
   let submitted = false;
-  let refocus: string | null = null;
+  let draft: Draft | null = null;
+  let replyDraft: { id: string; text: string } | null = null;
+  let refocus: { id: string; siblings: string[] } | null = null;
+  let refocusComposer = false;
+  let refocusTimer = 0;
+  const openIds = () =>
+    [...(panel()?.querySelectorAll('[data-rm-thread][data-rm-status=open]') ?? [])].map(
+      (c) => c.getAttribute('data-rm-thread')!,
+    );
   document.addEventListener(
     'submit',
     (e) => {
       const form = e.target as Element | null;
-      if (form?.matches?.('[data-rm-composer]')) submitted = true;
-      refocus = inMargin() || isSheet() ? (form?.closest?.('[data-rm-thread]')?.getAttribute('data-rm-thread') ?? null) : null;
+      const card = form?.closest?.('[data-rm-thread]') ?? null;
+      if (form?.matches?.('[data-rm-composer]')) {
+        submitted = true;
+        const val = (name: string) => form.querySelector<HTMLInputElement>(`[name=${name}]`);
+        draft = {
+          text: val('body')?.value ?? '',
+          target: val('target')?.value ?? '',
+          intent: val('intent')?.value ?? '',
+          visibility: val('visibility')?.value ?? '',
+          ask: !!val('askAgent')?.checked,
+          optionsOpen: !!form.querySelector<HTMLDetailsElement>('[data-rm-options]')?.open,
+          selected: composerSelected,
+          wasOpen: activeId === 'composer',
+        };
+      }
+      const textarea = card && form?.querySelector<HTMLTextAreaElement>('textarea[name=body]');
+      replyDraft = card && textarea ? { id: card.getAttribute('data-rm-thread')!, text: textarea.value } : null;
+      refocus = card && (inMargin() || isSheet()) ? { id: card.getAttribute('data-rm-thread')!, siblings: openIds() } : null;
+      // Pending until a morph has actually taken focus away (or this runs out).
+      window.clearTimeout(refocusTimer);
+      refocusTimer = window.setTimeout(() => void (refocus = null), 3000);
     },
     true,
   );
+
+  // The browser drops focus from a control the morph hid a moment AFTER the
+  // morph (focus fix-up), with no further mutation to react to.
+  document.addEventListener('focusout', () => {
+    if (!refocus) return;
+    requestAnimationFrame(() => {
+      if (!refocus || (document.activeElement && document.activeElement !== body)) return;
+      const from = refocus;
+      refocus = null;
+      fallbackFocus(from);
+    });
+  });
+
+  /** Put a failed post's draft back into the new composer. */
+  function restoreDraft(d: Draft): void {
+    const form = composerEl();
+    if (!form) return;
+    if (d.selected) fillComposer(d.selected);
+    const field = <T extends HTMLElement>(name: string) => form.querySelector<T>(`[name=${name}]`);
+    const target = field<HTMLSelectElement>('target');
+    if (target && !d.selected && [...target.options].some((o) => o.value === d.target)) target.value = d.target;
+    const body = field<HTMLTextAreaElement>('body');
+    if (body) body.value = d.text;
+    const intent = field<HTMLSelectElement>('intent');
+    if (intent) intent.value = d.intent;
+    const visibility = field<HTMLSelectElement>('visibility');
+    if (visibility && d.visibility) visibility.value = d.visibility;
+    const ask = field<HTMLInputElement>('askAgent');
+    if (ask) ask.checked = d.ask;
+    const options = form.querySelector<HTMLDetailsElement>('[data-rm-options]');
+    if (options) options.open = d.optionsOpen;
+    refocusComposer = d.wasOpen;
+  }
+
+  /** After a resolve or delete from an open card, focus has nowhere to land:
+   *  give it to the next open card's toggle, else the previous, else the pill. */
+  function fallbackFocus(from: { id: string; siblings: string[] }): void {
+    const at = from.siblings.indexOf(from.id);
+    const order = [...from.siblings.slice(at + 1), ...from.siblings.slice(0, Math.max(at, 0)).reverse()];
+    for (const id of order) {
+      const card = cardEl(id);
+      if (!card || !card.matches('[data-rm-status=open]') || card.hasAttribute('data-rm-offscreen')) continue;
+      const target = card.querySelector<HTMLElement>('[data-rm-summary]');
+      const el = target && target.getClientRects().length ? target : card;
+      if (el.getClientRects().length) {
+        el.focus({ preventScroll: true });
+        return;
+      }
+    }
+    panel()?.querySelector<HTMLElement>('[data-rm-jump]')?.focus({ preventScroll: true });
+  }
+
   let composer = composerEl();
   let flashTimer = 0;
   const reflect = () => {
@@ -1002,34 +1196,58 @@ function mount(panelId: string): void {
     const stillOpen = activeId === 'composer'
       ? !!composerEl()
       : !!activeId && !!cardEl(activeId)?.matches('[data-rm-status=open]');
-    if (activeId && !stillOpen) activeId = null;
+    if (activeId && !stillOpen) {
+      activeId = null;
+      frozen = null;
+    }
+    if (Date.now() < guardUntil) p?.setAttribute('data-rm-guard', '');
     syncPill();
     applyOpenState();
     observeSizes();
     // Synchronous: the observer runs before the browser paints, so cards
     // never show for a frame at their un-laid-out position.
     paint();
+    const failed = !!p?.querySelector('[data-rm-flash][role=alert]');
+    if (replyDraft) {
+      const box = failed ? cardEl(replyDraft.id)?.querySelector<HTMLTextAreaElement>('textarea[name=body]') : null;
+      if (box) box.value = replyDraft.text;
+      replyDraft = null;
+    }
+    if (refocusComposer) {
+      refocusComposer = false;
+      composerEl()?.querySelector<HTMLTextAreaElement>('textarea[name=body]')?.focus({ preventScroll: true });
+    }
     if (refocus) {
-      const card = cardEl(refocus);
-      if (card && (refocus === activeId || isSheet())) card.focus({ preventScroll: true });
-      refocus = null;
+      const from = refocus;
+      const card = cardEl(from.id);
+      const usable = !!card && card.getClientRects().length > 0 && !card.hasAttribute('data-rm-offscreen');
+      if (card && usable && (from.id === activeId || isSheet())) {
+        card.focus({ preventScroll: true });
+        refocus = null;
+      } else if (!document.activeElement || document.activeElement === body) {
+        fallbackFocus(from);
+        refocus = null;
+      }
+      // Otherwise focus is still on the control that was pressed and the morph
+      // has not reached it yet: stay pending for the next one.
     }
     // The outcome toast clears itself; errors stay until the next response.
     window.clearTimeout(flashTimer);
     const flash = p?.querySelector<HTMLElement>('[data-rm-flash][role=status]');
-    if (flash && isActive()) flashTimer = window.setTimeout(() => void (flash.hidden = true), 8000);
+    if (flash) flashTimer = window.setTimeout(() => void (flash.hidden = true), 8000);
   };
   new MutationObserver((records) => {
     const inPanel = (n: Node) => {
       const el = n instanceof Element ? n : n.parentElement;
       return !!el?.closest(`#${panelId}`);
     };
-    // The island's own edge buttons coming and going are not a morph.
+    // The island's own edge buttons coming and going, and its own writes to the
+    // composer's quote preview, are not a morph.
     const ours = (n: Node) => n instanceof HTMLElement && n.hasAttribute('data-rm-edge');
     const relevant = (r: MutationRecord) => {
       if (!inPanel(r.target) && r.target !== document.body) return false;
       const host = r.target instanceof Element ? r.target : r.target.parentElement;
-      if (host?.closest('[data-rm-edge]')) return false;
+      if (host?.closest('[data-rm-edge], [data-rm-quote-preview]')) return false;
       const moved = [...r.addedNodes, ...r.removedNodes];
       return !(moved.length > 0 && moved.every(ours));
     };
@@ -1037,19 +1255,27 @@ function mount(panelId: string): void {
     const current = composerEl();
     if (current !== composer) {
       composer = current;
-      // A new composer element is a new, closed one.
-      if (activeId === 'composer') {
-        activeId = null;
-        composerTop = null;
+      const failed = submitted && !!panel()?.querySelector('[data-rm-flash][role=alert]');
+      if (failed && draft) {
+        // A failed post consumes nothing: the composer comes back as it was.
+        restoreDraft(draft);
+      } else {
+        // A new composer element is a new, closed one.
+        if (activeId === 'composer') {
+          activeId = null;
+          composerTop = null;
+        }
+        if (submitted) {
+          // Posted from the composer-only sheet: show everything, flash included.
+          if (isSheet() && sheetMode === 'compose') sheetMode = 'all';
+          doc.clearSelection();
+          composerSelected = null;
+          pending = null;
+          floating.classList.add('hidden');
+        }
       }
-      if (submitted) {
-        submitted = false;
-        // Posted from the composer-only sheet: show everything, flash included.
-        if (isSheet() && sheetMode === 'compose') sheetMode = 'all';
-        doc.clearSelection();
-        pending = null;
-        floating.classList.add('hidden');
-      }
+      submitted = false;
+      draft = null;
     }
     reflect();
   }).observe(document.body, { childList: true, subtree: true, characterData: true });

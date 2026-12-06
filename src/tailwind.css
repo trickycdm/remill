@@ -333,11 +333,18 @@
   display: none;
 }
 
-/* The layouts are chosen by a class on <body> (set by the island; a body class
-   survives the panel being morphed, an attribute on the panel does not):
-     (none)                    flows after the document — no JavaScript, narrow
-     rm-review-margin          wide screens: cards in a column beside the text
-     …  + rm-review-list       "All comments": the panel as a fixed side list */
+/* The layouts are chosen by classes on <body>, set by the island (a body class
+   survives the panel being morphed; an attribute on the panel does not):
+     (none)             no JavaScript: the panel flows after the document
+     rm-review-margin   ≥1024px: cards in a column beside the text (beside the
+                        iframe, for a framed page)
+     rm-review-sheet    <1024px: the panel is a bottom sheet, closed until asked
+     rm-review-list     with either: "All comments" — the panel as a side list
+                        (margin) or the open sheet (sheet)
+     rm-review-framed   the text is in a sandboxed iframe: the column is the
+                        iframe's flex sibling, and there are no markers
+     rm-review-focus /  with the open sheet only: show one thread's cards, or the
+     rm-review-compose  composer alone, instead of everything */
 @media (min-width: 1024px) {
   body.rm-review-margin {
     padding-right: 20rem;
@@ -359,7 +366,7 @@
 
   /* ── Margin column: open threads as cards level with their passages ── */
   body.rm-review-margin:not(.rm-review-list) {
-    .rm-review-panel > header,
+    .rm-review-panel [data-rm-header],
     .rm-review-panel [data-rm-name-form],
     .rm-review-panel [data-rm-empty],
     .rm-review-panel [data-rm-resolved],
@@ -456,11 +463,40 @@
       background-color: var(--color-hover);
     }
 
-    /* Open: raised above its neighbours, marked in the pop ink. */
+    /* Open: raised above its neighbours, marked in the pop ink. Its toggle
+       stays as a small close control in the top-right corner (the "×" is
+       drawn here, so it adds nothing to the button's accessible name). */
     [data-rm-thread][data-rm-open] {
       z-index: 10;
       border-left: 3px solid var(--color-pop);
       box-shadow: var(--shadow-lg);
+      .rm-review-summary {
+        display: block;
+        position: absolute;
+        top: 0.375rem;
+        right: 0.375rem;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 0;
+        border-radius: 9999px;
+        cursor: pointer;
+        color: var(--color-ink-muted);
+        background:
+          linear-gradient(45deg, transparent 44%, currentColor 44% 56%, transparent 56%) center / 12px 12px no-repeat,
+          linear-gradient(-45deg, transparent 44%, currentColor 44% 56%, transparent 56%) center / 12px 12px no-repeat;
+      }
+      .rm-review-summary:hover {
+        background-color: var(--color-hover);
+      }
+      .rm-review-summary:focus-visible {
+        outline: 2px solid var(--color-ring);
+        outline-offset: 1px;
+      }
+      /* Keep the first row clear of the close control. */
+      [data-rm-detail] > :first-child:not(:empty) {
+        padding-right: 1.75rem;
+      }
     }
 
     /* The composer, opened at the reader's selection. */
@@ -476,7 +512,7 @@
     }
     /* Lighter than the list's composer: the quote preview says what is being
        commented on, and the box starts three rows tall. */
-    [data-rm-composer][data-rm-open] > h3 {
+    [data-rm-composer][data-rm-open] [data-rm-composer-title] {
       display: none;
     }
     [data-rm-composer][data-rm-open] textarea[name='body'] {
@@ -573,7 +609,7 @@ body.rm-review-list [data-rm-close-list] {
   display: inline-flex;
 }
 
-/* ── Below 1024px, text in this page: markers and a bottom sheet (D67) ──
+/* ── Below 1024px: a bottom sheet (D67), with markers where the text is in this page ──
    Closed, the panel is out of the page's flow and only the pill remains; open,
    it is a non-modal sheet over the bottom of the page. */
 body.rm-review-sheet #main-content {
@@ -602,7 +638,7 @@ body.rm-review-sheet.rm-review-list .rm-review-panel {
   box-shadow: var(--shadow-lg);
 }
 /* The header's children become the sheet's own, so the bar can stick. */
-body.rm-review-sheet.rm-review-list .rm-review-panel > header {
+body.rm-review-sheet.rm-review-list .rm-review-panel [data-rm-header] {
   display: contents;
 }
 body.rm-review-sheet.rm-review-list [data-rm-sheet-bar] {
@@ -617,16 +653,22 @@ body.rm-review-sheet.rm-review-list [data-rm-thread],
 body.rm-review-sheet.rm-review-list [data-rm-composer] {
   scroll-margin-top: 4.5rem;
 }
-body.rm-review-sheet.rm-review-list [data-rm-jump] {
+body.rm-review-sheet.rm-review-list .rm-review-panel [data-rm-jump] {
   display: none;
 }
 /* Tap targets of at least 44px inside the sheet. */
-body.rm-review-sheet.rm-review-list .rm-review-panel :is(button, select, input:not([type='hidden'])) {
+body.rm-review-sheet.rm-review-list .rm-review-panel :is(button, select, input:not([type='hidden'], [type='checkbox'], [type='radio'])) {
   min-height: 2.75rem;
 }
-body.rm-review-sheet.rm-review-list .rm-review-panel summary {
+body.rm-review-sheet.rm-review-list .rm-review-panel [data-rm-disclosure] {
   display: list-item;
   line-height: 2.75rem;
+}
+/* Actions inert for a moment after a FRAME message opened a card or the sheet
+   (the author's scripts can forge those messages; a click must not land on a
+   button that appeared under the pointer). Close stays usable. */
+.rm-review-panel[data-rm-guard] :is(button, a, [type='submit']):not([data-rm-close-list]) {
+  pointer-events: none;
 }
 /* The sheet shows what was asked for: one thread's cards, the composer, or all. */
 [data-rm-show-all] {
@@ -641,10 +683,10 @@ body.rm-review-focus .rm-review-panel [data-rm-thread]:not([data-rm-focus]),
 body.rm-review-focus .rm-review-panel [data-rm-resolved]:not(:has([data-rm-focus])) {
   display: none;
 }
-body.rm-review-focus .rm-review-panel [data-rm-resolved] > summary {
+body.rm-review-focus .rm-review-panel [data-rm-resolved] > [data-rm-disclosure] {
   display: none;
 }
-body.rm-review-compose .rm-review-panel :is(section, [data-rm-resolved], [data-rm-intro]) {
+body.rm-review-compose .rm-review-panel :is([data-rm-open-list], [data-rm-resolved], [data-rm-intro]) {
   display: none;
 }
 /* Markers: the island's layer over the page. A marker is a 20px round button
@@ -717,7 +759,7 @@ body.rm-review-compose .rm-review-panel :is(section, [data-rm-resolved], [data-r
   }
   @media (min-width: 1024px) {
     .rm-viewer-review .rm-review-panel {
-      width: 24rem;
+      width: 20rem;
       overflow-y: auto;
       border-left: 1px solid var(--color-border);
     }

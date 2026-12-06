@@ -64,7 +64,6 @@ describe('ReviewPanel — who may comment', () => {
 describe('ReviewPanel — thread cards and composer', () => {
   it('an open text thread is a margin thread with a summary and a detail', () => {
     const html = render(principal(true), [root('c1', TEXT)]);
-    expect(html).toContain('data-rm-place="margin"');
     expect(html).toContain('data-rm-summary');
     expect(html).toContain('data-rm-detail');
     expect(html).toContain('id="comment-c1-detail"');
@@ -92,10 +91,10 @@ describe('ReviewPanel — thread cards and composer', () => {
     expect(html).toMatch(/<p class="rm-review-count[^"]*">\s*2 replies\s*<\/p>/);
   });
 
-  it('document-level and outdated text threads are general', () => {
-    const html = render(principal(true), [root('c1', { kind: 'document' }), root('c2', TEXT, 'outdated')]);
-    expect(html.match(/data-rm-place="general"/g)).toHaveLength(2);
-    expect(html).not.toContain('data-rm-place="margin"');
+  it('names the card toggle "Thread by NAME" (expanded or not is aria-expanded)', () => {
+    const html = render(principal(true), [root('c1', TEXT)]);
+    expect(html).toContain('Thread by Alice');
+    expect(html).not.toContain('Show thread by');
   });
 
   it('an outdated text thread shows the old quote struck through, without highlight attributes', () => {
@@ -140,7 +139,6 @@ describe('ReviewPanel — asking an agent (D68)', () => {
   ] as const)('%s: shows its line (compact too) and the matching button', (state, line, button, on) => {
     const html = render(principal(true), [withAgent(state)]);
     expect(html).toContain(line);
-    expect(html).toContain(`data-rm-agent-state="${state}"`);
     expect(html.match(/<p class="rm-review-agent[^>]*>/)?.[0]).not.toContain('data-rm-more');
     expect(askForm(html)).toContain(button);
     expect(askForm(html)).toContain(on);
@@ -178,8 +176,9 @@ describe('ReviewPanel — asking an agent (D68)', () => {
     ).not.toContain('name="askAgent"');
   });
 
-  it('a resolved thread offers no ask form', () => {
+  it('a resolved thread offers no ask form and shows no agent line', () => {
     const html = render(principal(true), [{ ...withAgent('answered'), status: 'resolved' }]);
     expect(html).not.toContain('/agent');
+    expect(html).not.toContain('rm-review-agent');
   });
 });

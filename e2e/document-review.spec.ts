@@ -71,7 +71,7 @@ async function hideAllComments(page: Page): Promise<void> {
 async function openThread(page: Page, text: string) {
   const card = panel(page).locator('article', { hasText: text });
   if ((await card.getAttribute('data-rm-open')) === null) {
-    await card.getByRole('button', { name: /^Show thread by/ }).click();
+    await card.getByRole('button', { name: /^Thread by/ }).click();
   }
   await expect(card).toHaveAttribute('data-rm-open', '');
   return card;
@@ -438,18 +438,19 @@ test.describe.serial('Document review — comments beside the text (D67)', () =>
     await expect(composer).toHaveCount(0);
   });
 
+  const clickPassage = async (needle: string, dx = 0) => {
+    const at = await owner.evaluate((n) => {
+      const hl = (CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights.get('rm-review')!;
+      const range = [...hl].find((r) => r.toString().includes(n))!;
+      range.startContainer.parentElement!.scrollIntoView({ block: 'center' });
+      const box = range.getClientRects()[0]!;
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    }, needle);
+    await owner.mouse.click(at.x + dx, at.y);
+  };
+
   test('a click outside closes an open card; a passage click opens its card; the composer stays', async () => {
     await commentOnSelection(owner, 'A second passage', 'Second thread');
-    const clickPassage = async (needle: string) => {
-      const at = await owner.evaluate((n) => {
-        const hl = (CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights.get('rm-review')!;
-        const range = [...hl].find((r) => r.toString().includes(n))!;
-        range.startContainer.parentElement!.scrollIntoView({ block: 'center' });
-        const box = range.getClientRects()[0]!;
-        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-      }, needle);
-      await owner.mouse.click(at.x, at.y);
-    };
     const first = await openThread(owner, 'Is this the right target?');
     const second = panel(owner).locator('article', { hasText: 'Second thread' });
 
@@ -461,9 +462,8 @@ test.describe.serial('Document review — comments beside the text (D67)', () =>
     // Its own passage opens it, and clicking that passage again leaves it open.
     await clickPassage('alignment target');
     await expect(first).toHaveAttribute('data-rm-open', '');
-    // (Paused so the two clicks are not read as a double-click, which selects a word.)
-    await owner.waitForTimeout(700);
-    await clickPassage('alignment target');
+    // (A different spot in the passage, so the two clicks are not one double-click.)
+    await clickPassage('alignment target', -60);
     await expect(first).toHaveAttribute('data-rm-open', '');
 
     // Another thread's passage switches to that thread.
@@ -480,6 +480,76 @@ test.describe.serial('Document review — comments beside the text (D67)', () =>
     await expect(composer).toBeVisible();
     await composer.getByRole('button', { name: 'Cancel' }).click();
     await expect(composer).toHaveCount(0);
+  });
+
+  test("an open card's toggle is a close control", async () => {
+    const first = await openThread(owner, 'Is this the right target?');
+    const toggle = first.locator('[data-rm-summary]');
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect((await toggle.boundingBox())!.width).toBeLessThanOrEqual(24);
+    await toggle.click();
+    await expect(first).not.toHaveAttribute('data-rm-open', '');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toBeFocused();
+  });
+
+  test('a half-written comment survives clicks on passages and on other cards', async () => {
+    await selectText(owner, 'A second passage');
+    await owner.getByRole('button', { name: 'Comment', exact: true }).click();
+    const composer = panel(owner).locator('[data-rm-composer][data-rm-open]');
+    await expect(composer).toBeVisible();
+    await composer.getByRole('textbox', { name: /^Comment/ }).fill('Not finished');
+    await clickPassage('alignment target');
+    await expect(composer).toBeVisible();
+    await panel(owner).locator('article', { hasText: 'Is this the right target?' }).locator('[data-rm-summary]').click();
+    await expect(composer).toBeVisible();
+    await expect(composer.getByRole('textbox', { name: /^Comment/ })).toHaveValue('Not finished');
+    // With nothing typed, another card may take its place.
+    await composer.getByRole('textbox', { name: /^Comment/ }).fill('');
+    await panel(owner).locator('article', { hasText: 'Is this the right target?' }).locator('[data-rm-summary]').click();
+    await expect(panel(owner).locator('article', { hasText: 'Is this the right target?' })).toHaveAttribute('data-rm-open', '');
+    await expect(composer).toHaveCount(0);
+  });
+
+  test('a failed post keeps the composer open, with its text and its selection', async () => {
+    await selectText(owner, 'A second passage');
+    await owner.getByRole('button', { name: 'Comment', exact: true }).click();
+    const composer = panel(owner).locator('[data-rm-composer][data-rm-open]');
+    await expect(composer).toBeVisible();
+    const long = 'x'.repeat(4001);
+    // The browser would stop this at the field; the server must still refuse.
+    await composer.getByRole('textbox', { name: /^Comment/ }).evaluate((el) => el.removeAttribute('maxlength'));
+    await composer.getByRole('textbox', { name: /^Comment/ }).fill(long);
+    await composer.getByRole('button', { name: 'Add comment' }).click();
+    await expect(panel(owner).getByRole('alert')).toBeVisible();
+    const again = panel(owner).locator('[data-rm-composer][data-rm-open]');
+    await expect(again).toBeVisible();
+    await expect(again.getByRole('textbox', { name: /^Comment/ })).toHaveValue(long);
+    await expect(again.locator('[data-rm-quote-preview]')).toHaveText('A second passage');
+    await expect(again.getByLabel('Commenting on')).toHaveValue('selection');
+    await owner.keyboard.press('Escape');
+    await expect(again).toHaveCount(0);
+  });
+
+  test('resolving an open card hands focus to the next card, not to the page', async () => {
+    const first = await openThread(owner, 'Is this the right target?');
+    const second = panel(owner).locator('article', { hasText: 'Second thread' });
+    await first.getByRole('button', { name: 'Resolve', exact: true }).click();
+    await expect(panel(owner).getByRole('status')).toHaveText('Thread resolved.');
+
+    await expect(second.locator('[data-rm-summary]')).toBeFocused();
+  });
+
+  test('a viewer who cannot comment gets no floating "Comment" button and no chord', async () => {
+    // (No principal who may update but not comment is seeded: take the composer
+    // away, as the server does for such a viewer, and check the island.)
+    await owner.evaluate(() => document.querySelector('[data-rm-composer]')?.remove());
+    await selectText(owner, 'A second passage');
+    await owner.waitForFunction(() => new Promise((done) => setTimeout(() => done(true), 400)));
+    await expect(owner.getByRole('button', { name: 'Comment', exact: true })).toBeHidden();
+    await owner.keyboard.press('Control+Alt+KeyM');
+    await expect(panel(owner).locator('[data-rm-composer][data-rm-open]')).toHaveCount(0);
   });
 });
 

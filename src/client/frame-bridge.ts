@@ -80,8 +80,11 @@ if (window.parent !== window) {
   // Where each painted thread is, in this frame's viewport — so the shell can
   // put its comment cards level with the passages. Sent after every paint and,
   // at most once per animation frame, while the document scrolls or resizes.
-  const sendPositions = () => {
-    if (!ranges.size && !blocks.size) return;
+  const sendPositions = (afterPaint = false) => {
+    // After a paint always report, even an empty list, so the shell drops
+    // positions of text the author's script has since removed; scrolling and
+    // resizing report only while something is painted.
+    if (!afterPaint && !ranges.size && !blocks.size) return;
     const positions: { id: string; top: number; bottom: number }[] = [];
     const add = (id: string, r: DOMRect) => {
       if (r.width === 0 && r.height === 0) return;
@@ -134,7 +137,7 @@ if (window.parent !== window) {
     }
     if (supportsHighlights) CSS.highlights.set('rm-review', new Highlight(...ranges.values()));
     applyActive();
-    sendPositions();
+    sendPositions(true);
   };
 
   // The author's scripts may render text after load (a chart legend, a
@@ -222,7 +225,8 @@ if (window.parent !== window) {
       applyActive();
     } else if (m.type === 'reveal' && typeof m.id === 'string') {
       const el = ranges.get(m.id)?.startContainer.parentElement ?? blocks.get(m.id);
-      el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      el?.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
       active = m.id;
       applyActive();
     } else if (m.type === 'clear-selection') {

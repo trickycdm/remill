@@ -1,16 +1,19 @@
 /**
- * The review panel (D55) — the server-rendered half of the review overlay on a
- * reading page. One component for both kinds of commenter: a reviewer on a
+ * The review panel (D55, D67) — the server-rendered half of the review overlay
+ * on a reading page. One component for both kinds of commenter: a reviewer on a
  * review link (`/s/<token>/review/*` endpoints) and a signed-in principal
  * previewing their document (`/admin/c/<slug>/<id>/review/*`).
  *
  * Every form posts with Datastar (form encoding) and every endpoint answers
  * with this whole panel, morphed by its id (DATASTAR_PATTERNS §d) — so the
  * panel is always a fresh server render of the truth. The island
- * (src/client/review.ts) only captures selections into the composer and paints
- * highlights from the `data-rm-*` attributes on each thread card. With no JS,
- * everything except text selection still works: comment on the whole document
- * or on a named figure, reply, resolve.
+ * (src/client/review.ts) picks the layout (a margin column of cards beside the
+ * text on wide screens, a bottom sheet below), captures selections into the
+ * composer and paints highlights from the `data-rm-*` attributes on each thread
+ * card. Every card renders IN FULL; "compact" is CSS over `data-rm-more` parts.
+ * With no JS the panel simply flows after the document, and everything except
+ * text selection still works: comment on the whole document or on a named
+ * figure, reply, resolve.
  *
  * Comment bodies are plain text, escaped by JSX; `whitespace-pre-wrap` keeps
  * their line breaks.
@@ -152,7 +155,7 @@ function AgentLine({ agent }: { agent: NonNullable<CommentRecord['agent']> }) {
   const text =
     agent.state === 'requested' ? 'Waiting for an agent' : agent.state === 'seen' ? `Seen by ${who}` : `Answered by ${who}`;
   return (
-    <p class="rm-review-agent flex items-center gap-1.5 text-xs text-ink-muted" data-rm-agent-state={agent.state}>
+    <p class="rm-review-agent flex items-center gap-1.5 text-xs text-ink-muted">
       <span aria-hidden="true" class="size-1.5 shrink-0 rounded-full bg-pop" />
       {text}
     </p>
@@ -171,21 +174,19 @@ function ThreadCard({
   const { root, replies } = thread;
   const resolved = root.status === 'resolved';
   const canResolve = viewer.kind === 'principal';
-  const agent = viewer.kind === 'principal' ? root.agent : null;
+  const agent = viewer.kind === 'principal' && root.status !== 'resolved' ? root.agent : null;
   const canAsk = viewer.kind === 'principal' && viewer.canModerate && !resolved;
+  // A resolved thread has no live request, so it shows no agent line.
   const canDelete = (c: CommentRecord) =>
     isOwn(c, viewer) || (viewer.kind === 'principal' && viewer.canModerate);
   // Per-render id so a posted reply's text isn't carried over by the morph
   // (see Composer).
   const canReply = viewer.kind === 'reviewer' || (viewer.kind === 'principal' && viewer.canComment);
   const detailId = `comment-${root.id}-detail`;
-  const place =
-    !root.anchor || root.anchor.kind === 'document' || root.anchorStatus === 'outdated' ? 'general' : 'margin';
   const replyId = `reply-${root.id}-${crypto.randomUUID().slice(0, 8)}`;
   return (
     <article
       id={`comment-${root.id}`}
-      data-rm-place={place}
       tabindex={-1}
       class="flex flex-col gap-3 rounded-lg border border-border bg-surface-raised p-3 focus-visible:outline-2 focus-visible:outline-ring"
       aria-label={`Comment by ${root.author.name}`}
@@ -198,7 +199,7 @@ function ThreadCard({
         aria-controls={detailId}
         class="rm-review-summary"
       >
-        <span class="sr-only">Show thread by {root.author.name}</span>
+        <span class="sr-only">Thread by {root.author.name}</span>
       </button>
       <div data-rm-detail id={detailId} class="flex flex-col gap-3">
       <div class="rm-review-badges flex flex-wrap items-center gap-2">
@@ -306,7 +307,9 @@ function Composer({
       class="flex flex-col gap-3 rounded-lg border border-border bg-surface p-3"
       data-on:submit={post(`${base}/comments`)}
     >
-      <h3 class="text-sm font-semibold text-ink">New comment</h3>
+      <h3 class="text-sm font-semibold text-ink" data-rm-composer-title>
+        New comment
+      </h3>
       {/* Filled by the island from the reader's text selection. */}
       <input type="hidden" name="anchor" value="" data-rm-anchor-input />
       <blockquote
@@ -331,7 +334,9 @@ function Composer({
         <Textarea id={`rm-review-body-${n}`} name="body" rows={4} required maxlength={MAX_COMMENT_CHARS} />
       </FormField>
       <details data-rm-options class="flex flex-col gap-3">
-        <summary class="cursor-pointer text-sm text-ink-muted">Options</summary>
+        <summary class="cursor-pointer text-sm text-ink-muted" data-rm-disclosure>
+          Options
+        </summary>
         <div class="mt-3 grid grid-cols-2 gap-3">
         <FormField fieldId={`rm-review-intent-${n}`} label="Type">
           <Select id={`rm-review-intent-${n}`} name="intent">
@@ -413,15 +418,17 @@ export function ReviewPanel({ base, viewer, threads, blocks, flash }: ReviewPane
   return (
     <aside
       id={REVIEW_PANEL_ID}
-      // Focusable so the "Go to comments" links land keyboard focus here, not
-      // just scroll (on wide screens the panel is fixed and never scrolls).
+      // Focusable so the island can move focus here when it opens the list or
+      // the sheet, and so a "Go to comments" link lands keyboard focus here.
       tabindex={-1}
       class="rm-review-panel flex flex-col gap-4 border-l border-border bg-surface p-4 focus-visible:outline-2 focus-visible:outline-ring"
       aria-label="Review comments"
       data-rm-review
     >
-      {/* Narrow screens: the panel flows after the article, so a reader at the
-          top can't see it — a sticky jump button keeps it one tap away. */}
+      {/* The "Comments (n)" control. With the island it is a button that opens
+          and closes the full list (the card column's header on wide screens, a
+          fixed pill below 1024px); without JavaScript it is a plain link that
+          jumps to the panel at the end of the page (small screens only). */}
       <a
         href={`#${REVIEW_PANEL_ID}`}
         data-rm-jump
@@ -429,7 +436,7 @@ export function ReviewPanel({ base, viewer, threads, blocks, flash }: ReviewPane
       >
         Comments ({open.length})
       </a>
-      <header class="flex flex-col gap-2">
+      <header class="flex flex-col gap-2" data-rm-header>
         <div class="flex items-center justify-between gap-2" data-rm-sheet-bar>
           <h2 class="font-display text-lg text-ink">
             Review <span class="text-sm font-normal text-ink-muted">· {open.length} open</span>
@@ -471,7 +478,7 @@ export function ReviewPanel({ base, viewer, threads, blocks, flash }: ReviewPane
       ) : readOnly ? null : (
         <Composer base={base} viewer={viewer} blocks={blocks} />
       )}
-      <section class="flex flex-col gap-3" aria-label="Open comments">
+      <section class="flex flex-col gap-3" aria-label="Open comments" data-rm-open-list>
         {open.length ? (
           open.map((t) => <ThreadCard base={base} thread={t} viewer={viewer} />)
         ) : (
@@ -482,7 +489,9 @@ export function ReviewPanel({ base, viewer, threads, blocks, flash }: ReviewPane
       </section>
       {resolved.length ? (
         <details class="flex flex-col gap-3" data-rm-resolved>
-          <summary class="cursor-pointer text-sm text-ink-muted">Resolved ({resolved.length})</summary>
+          <summary class="cursor-pointer text-sm text-ink-muted" data-rm-disclosure>
+            Resolved ({resolved.length})
+          </summary>
           <div class="mt-3 flex flex-col gap-3">
             {resolved.map((t) => (
               <ThreadCard base={base} thread={t} viewer={viewer} />

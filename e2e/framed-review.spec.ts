@@ -82,7 +82,7 @@ async function hideAll(page: Page): Promise<void> {
 async function openCard(page: Page, text: string) {
   const card = panel(page).locator('article', { hasText: text });
   if ((await card.getAttribute('data-rm-open')) === null) {
-    await card.getByRole('button', { name: /^Show thread by/ }).click();
+    await card.getByRole('button', { name: /^Thread by/ }).click();
   }
   await expect(card).toHaveAttribute('data-rm-open', '');
   return card;
@@ -358,7 +358,15 @@ test.describe.serial('Framed pages — review comments through the frame bridge'
     // Activating it brings the nearest passage back, and its card with it.
     await above.click();
     await expect(panel(r).locator('article', { hasText: 'Label the axes' })).toBeVisible();
-    await expect.poll(() => panel(r).getByRole('button', { name: /^Show \d+ comments? above$/ }).count()).toBeLessThan(1 + 1);
+    // The figure it named is now inside the frame's viewport.
+    await expect
+      .poll(() =>
+        frame.locator('figure[data-rm-anchor=revenue-chart]').evaluate((el) => {
+          const b = el.getBoundingClientRect();
+          return b.top >= 0 && b.bottom <= window.innerHeight;
+        }),
+      )
+      .toBe(true);
     await frame.locator('body').evaluate(() => window.scrollTo(0, 0));
     await expect(card).toBeVisible();
     await expect.poll(offset).toBeLessThanOrEqual(8);
@@ -420,6 +428,40 @@ test.describe.serial('Framed pages — review comments through the frame bridge'
     }
     expect(await elementCount()).toBe(count);
     await expect(r.locator('img')).toHaveCount(0);
+
+    // A flood of VALID messages: the shell only stores them and lays out once
+    // per frame, so the page stays responsive — and an open card, placed when
+    // it opened, is not moved by them.
+    const open = await openCard(r, 'What is the source for this?');
+    const openTop = async () => Math.round((await open.boundingBox())!.y);
+    // (Let the frame's own scroll — it reveals the passage — and the edge
+    // buttons it brings settle first: the card may then not move again.)
+    await expect
+      .poll(async () => {
+        const before = await openTop();
+        await settle();
+        await settle();
+        return before === (await openTop());
+      })
+      .toBe(true);
+    const placed = await openTop();
+    const sourceId = (await open.getAttribute('data-rm-thread'))!;
+    await frame.locator('body').evaluate(
+      (_b, id) => {
+        for (let i = 0; i < 200; i++) {
+          window.parent.postMessage(
+            { rm: 'rm-frame', type: 'positions', positions: [{ id, top: i * 900 - 90000, bottom: i * 900 - 89990 }] },
+            '*',
+          );
+        }
+      },
+      sourceId,
+    );
+    await settle();
+    expect(await openTop()).toBe(placed);
+    await pill(r).click();
+    await expect(heading(r)).toBeVisible();
+    await hideAll(r);
     await r.context().close();
   });
 
@@ -513,6 +555,7 @@ test.describe.serial('Framed pages — review comments through the frame bridge'
       );
     await page.getByLabel('Document actions').getByRole('button', { name: 'Save changes' }).click();
     await expect(page.getByText('#2', { exact: false }).first()).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 500 });
     await page.goto(`${viewPath}?review=1`);
     await expect(frameOf(page).getByText('A new opening paragraph.')).toBeVisible();
     await expect(
@@ -522,12 +565,13 @@ test.describe.serial('Framed pages — review comments through the frame bridge'
     ).toHaveCount(0);
     await expect.poll(() => highlightsIn(frameOf(page))).toBe(2);
 
-    // The edit pushed the passage below the frame's fold: its card is counted in
-    // "n below" until the reader goes there.
+    // On a short window the edit pushes the passage below the frame's fold: its
+    // card is counted in "n below" until the reader goes there.
     const resolveCard = panel(page).locator('article', { hasText: 'What is the source for this?' });
     const below = panel(page).getByRole('button', { name: /^Show \d+ comments? below$/ });
-    await expect.poll(async () => (await resolveCard.isVisible()) || (await below.count()) > 0).toBe(true);
-    if (!(await resolveCard.isVisible())) await below.click();
+    await expect(resolveCard).toBeHidden();
+    await expect(below).toBeVisible();
+    await below.click();
     await expect(resolveCard).toBeVisible();
 
     // Resolve: the passage is no longer painted.
@@ -535,6 +579,26 @@ test.describe.serial('Framed pages — review comments through the frame bridge'
       .getByRole('button', { name: 'Resolve', exact: true })
       .click();
     await expect.poll(() => highlightsIn(frameOf(page))).toBe(1);
+
+    // The author's scripts can forge a `focus` message. It may open a card, but
+    // the card's actions stay inert for a moment, so a click already on its way
+    // cannot land on a button that appeared under the pointer.
+    const figure = panel(page).locator('article', { hasText: 'Label the axes' });
+    const figureId = (await figure.getAttribute('data-rm-thread'))!;
+    await frameOf(page)
+      .locator('body')
+      .evaluate((_b, id) => window.parent.postMessage({ rm: 'rm-frame', type: 'focus', id }, '*'), figureId);
+    await expect(figure).toHaveAttribute('data-rm-open', '');
+    const resolve = figure.getByRole('button', { name: 'Resolve', exact: true });
+    const at = (await resolve.boundingBox())!;
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    // (The guard is a timer: wait it out. A resolve that slipped through would
+    // have turned the button into "Reopen".)
+    await page.waitForTimeout(800);
+    await expect(figure).toHaveAttribute('data-rm-status', 'open');
+    await expect(resolve).toBeVisible();
+    await resolve.click();
+    await expect(panel(page).getByRole('status')).toHaveText('Thread resolved.');
 
     // A past version is read-only history: no comments there.
     await page.goto(`${viewPath}?rev=1&review=1`);
