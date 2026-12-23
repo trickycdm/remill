@@ -126,11 +126,13 @@ Each PR automatically gets:
 
 `ci.yml` posts a preview URL comment on the PR. When the PR closes, `preview-cleanup.yml` tears down the Worker and D1.
 
-Manual cleanup for missed/zombie previews:
+Manual cleanup for missed/zombie previews (if previews have leaked, see the troubleshooting entry **Preview deploy fails at the D1 database cap**):
 
 ```bash
 gh workflow run preview-cleanup.yml -F pr_number=5
 ```
+
+What a preview can verify: the preview job creates the per-PR D1, applies migrations, and runs `src/db/seed.sql` only (`.github/workflows/ci.yml`, "Seed per-PR D1" step). It does **not** run `scripts/bootstrap-admin.ts`, so a preview has the system roles and built-in collections but no admin user and no API token. This is deliberate: no credential is ever supplied in CI. So on a preview you can check the public surface (homepage, public pages, feeds), unauthenticated behaviour (`/mcp` answers the 401 OAuth challenge; `/.well-known/oauth-protected-resource`), and that the bundle boots in workerd. You cannot log in to `/admin`, call authenticated REST endpoints, or call MCP tools on a preview. Verify authenticated flows locally against the production bundle (`bun run build && bun run preview`, port 3100, dev admin from `bun run db:bootstrap:local`) before merge, and on production after the release.
 
 ## Secret rotation
 
@@ -189,6 +191,14 @@ Production uses exactly 2 crons (per-minute scheduled-publish drain, daily 03:00
 **Preview D1 migrations hang or fail**
 
 The per-PR preview job creates a D1 with a fresh name (`remill-pr-<N>`). If the creation fails silently, `wrangler d1 info` will fail or return an empty id. The job exits with an error; check the Actions log for the actual error (permission, quota, network). Manually delete a stuck preview: `gh workflow run preview-cleanup.yml -F pr_number=<N>`.
+
+**Preview deploy fails at the D1 database cap**
+
+On a PR, the "Build, Lint, Type-check, Test" job passes but "Deploy PR preview" fails in about 15 seconds with wrangler's `You have reached the maximum number of D1 databases for your account`, followed by the job's own line `Failed to resolve D1 id for remill-pr-<N>`. This is an account quota, not a code fault. There are two causes. First, too many PRs are open at once: each open PR holds one preview database (`remill-pr-<N>`), and a stack of six open PRs hit the cap on 2026-10-04. Second, leaked previews: a PR closed without merging can skip cleanup. PRs #53–#57 (a stack closed unmerged on 2026-10-04) had deployed previews, and `preview-cleanup.yml` never ran for them. Their five Workers and databases stayed for six weeks and starved PR #61, the only open PR at the time. (Why the workflow did not fire for those five is not established.)
+
+To diagnose, compare cleanup runs against closed PRs: `gh run list --workflow preview-cleanup.yml --limit 60 --json headBranch,conclusion,createdAt` lists the branches that were cleaned, and `gh pr list --state closed --limit 30 --json number,state,headRefName,closedAt` lists closed PRs. Any closed PR (state `CLOSED`, not `MERGED`) whose branch has no cleanup run, and whose CI preview job succeeded, is a leak. To fix, run the manual cleanup once per leaked PR number (`gh workflow run preview-cleanup.yml -F pr_number=<N>`). Each run deletes that PR's Worker and D1; the run log prints `Worker remill-pr-<N> deleted.` and `D1 remill-pr-<N> deleted.`. Then re-run only the failed job on the starved PR with `gh run rerun <run-id> --failed`.
+
+To prevent this, keep a stack to about five open PRs, and after closing PRs unmerged, check that a cleanup run appeared for each.
 
 **`logpush` in wrangler.jsonc fails on deploy**
 

@@ -69,3 +69,14 @@ ideas stay here until promoted. Brainstormed 2026-07-17.
   its first collection would have to know to ask for it — the problem D64 solved. Worth doing
   only with evidence that agents find such a call unprompted (the `initialize` instructions
   could name it). Needs its own decision.
+- **Private collections: two discovery leaks found in the D65 review (both predate D65).**
+  (1) The documents service looks the collection up BEFORE it authorizes on write paths
+  (`loadCollection` then `authorize` in `createDocument` / `updateDocument`,
+  `src/services/documents/index.ts`), and the REST routes call it directly — so a write to a
+  hidden `access.private` collection answers `403` + `missing` while a nonexistent slug answers
+  `404`: an existence oracle that D46 says must not exist. The MCP document tools close it for
+  MCP with their own pre-check (`resolveCollection`); REST has none. Read from the code, not yet
+  reproduced over HTTP — reproduce first, then authorize before the lookup (or map both to one
+  answer). (2) `canSeeInternals` (`src/services/collections/index.ts`) keys on the principal
+  holding `manage_schema` and ignores the token's scope mask, so a narrowly scoped token minted
+  for a schema manager still lists every collection, private ones included.

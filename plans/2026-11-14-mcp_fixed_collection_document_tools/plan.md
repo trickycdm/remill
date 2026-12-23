@@ -1,6 +1,6 @@
 # MCP: a fixed set of document tools that take a `collection` (D65)
 
-**Status:** shipped in v1.20.0 · 2026-11-14 (PR #61; D65 + D66)
+**Status: COMPLETE — 2026-11-14** · shipped in v1.20.0 (PR #61; decisions D65 + D66)
 
 ## Bottom line
 
@@ -122,8 +122,10 @@ interface CollectionToolSpec {
      unavailable collection", plus `available` (the slugs this tool applies to for this caller).
      Hidden and nonexistent are byte-identical. This check matters: several write services look
      the collection up *before* authorizing and would otherwise answer `NOT_FOUND` vs `FORBIDDEN`.
-  2. Collection known, but `applies` is false → `FORBIDDEN` with `missing: {action, collection}`
-     (the structured denial the steering docs require), plus `available`.
+  2. Collection known, but `applies` is false → refused with the reason, plus `available`: a
+     missing permission is `FORBIDDEN` with `missing: {action, collection}` (the structured
+     denial the steering docs require); a missing collection feature (no lifecycle, not public,
+     no html/markdown field) is `BAD_REQUEST` naming the feature.
   3. Otherwise `run`. The service's `authorize()` remains the authority on every call, as now.
 - `available` is computed from the same `applies`, so it can only name slugs whose
   `<verb>_<slug>` tool is listed for that caller today.
@@ -148,14 +150,14 @@ service — so three things replace it:
 
 ### Old tool names
 
-A call to a retired name returns an error naming the replacement — `create_articles` →
+A call to a retired name returns a `TOOL_RENAMED` error naming the replacement — `create_articles` →
 "use `create_document` with `collection: "articles"`" — so an agent or script following stale
 instructions corrects itself on the next call. The mapping is purely textual (slugs cannot
 contain `_`, so split at the last underscore) and never checks whether the collection exists, so
 it reveals nothing. Old names are not listed and not executed.
 
-_Alternative if you would rather not touch your skills straight away: silently execute old names
-for one release. More code and a second surface to test; not recommended._
+_Alternative considered and not taken: silently execute old names for one release (more code
+and a second surface to test)._
 
 ### Cleanup this makes possible
 
@@ -202,21 +204,26 @@ prompts (D44) share only `couldDo`; token scope masks are enforced inside `autho
 
 ## Steps (one PR, commits in this order)
 
-0. Branch from `origin/main`. The plan folder
+0. **DONE** — Branch from `origin/main`. The plan folder
    `plans/2026-11-14-mcp_fixed_collection_document_tools/` (plan + worklog) already exists; log
    each step there.
-1. **Snapshot first.** Before touching `tools.ts`, add a fixture test and commit a golden file
+1. **DONE** — **Snapshot first.** Before touching `tools.ts`, add a fixture test and commit a golden file
    of `tools/list` names per principal. Principals: admin, editor on `*`, editor on one
    collection, author, token-masked reader, create-only mask on a private collection, editor
    masked without `comment`. Collections: with lifecycle, without, private, `publicRead`,
    `media`, `pages`.
-2. `tools.ts`: spec table + `resolveCollection`; port the 18 tools; remove the loop; add
-   `describe_collection`, `actions`, the validation `hint`.
-3. `handler.ts`: `instructions`, retired-name redirect.
-4. Port the existing suites; add the new tests below.
-5. Remove the dead workarounds (newTools, de-dupe, reserved slug).
-6. Homepage copy + its e2e assertion; docs + D65 + backlog; stale comments.
-7. Verify (below), open the PR, exercise the preview Worker.
+2. **DONE** — `tools.ts`: spec table + `resolveCollection`; port the 18 tools; remove the loop;
+   add `describe_collection` (which also returns `tools`), `actions`, the validation `hint`.
+3. **DONE** — `handler.ts`: `instructions`, retired-name redirect.
+4. **DONE** — Port the existing suites; add the new tests below.
+5. **DONE** — Remove the dead workarounds (newTools, de-dupe, reserved slug).
+6. **DONE** — Homepage copy + its e2e assertion; docs + D65 + backlog; stale comments.
+7. **DONE, with one substitution** — Verified, PR #61 opened and merged. The authenticated flow
+   could not be exercised on the preview Worker (preview databases have no admin account by
+   design); it was run against the local workerd build before merge and against production
+   after the v1.20.0 release instead.
+8. **DONE (added after review)** — D66: the collection-definition schema carried by
+   `create_collection` only; a 34 KB budget test on the whole tool list.
 
 ## Verification
 
@@ -240,12 +247,12 @@ prompts (D44) share only `couldDo`; token scope masks are enforced inside `autho
 
 ## After release (outside this repo)
 
-- Reconnect clients; update the `remill-mcp-connection` memory note.
-- Update the `hopper` skill in the tricky-skills plugin repo — its SKILL.md tells the agent to
+- **DONE** — Memory note updated. Clients pick up the new list on their next session.
+- **DONE** (v0.3.0, tricky-skills PR #3) — Update the `hopper` skill in the tricky-skills plugin repo — its SKILL.md tells the agent to
   call `list_<slug>` / `create_<slug>` / `update_<slug>` / `search_<slug>`. (`founders-report`
   uses `publish_page`, which does not change.)
-- Check Claude Code permission allowlists for rules naming old `mcp__remill__<verb>_<slug>`
-  tools.
+- **DONE** (none found in 53 settings files) — Check Claude Code permission allowlists for rules
+  naming old `mcp__remill__<verb>_<slug>` tools.
 
 ## Revision Log
 

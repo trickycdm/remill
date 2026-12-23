@@ -18,3 +18,4 @@
 | 2026-11-14 08:45 | shipped | PR #61 squash-merged (067f07c); tag v1.20.0 deployed to production (no migrations) ✅ |
 | 2026-11-14 08:50 | verified live | remill.me /mcp as the claude-code agent (editor, 13 collections): 27 tools / 17.1 KB, no per-collection names, instructions present, describe_collection + list_documents work, `list_clippings` answers TOOL_RENAMED |
 | 2026-11-14 08:55 | follow-ups done | hopper skill → v0.3.0 (tricky-skills PR #3, merged, plugin updated); 53 Claude Code settings files searched — no rule names an old remill tool, nothing to change |
+| 2026-11-14 09:10 | COMPLETE | plan wrapped up |
