@@ -282,6 +282,9 @@ code. The audit log is itself readable only with `manage_access`.
   signature alone, so revoking a link or a role takes effect on the next frame load. Past
   revisions additionally require `update` (`getRevisionData`). If you add a viewer kind, add it to
   the ticket AND to `principalOf` — never a branch that skips `authorize()`.
+- **Past revisions need `update`, never just `read` (D71).** A revision can hold a draft, or text
+  an editor removed on purpose. `listRevisions`, `listRevisionMeta` and `getRevisionData` all
+  authorize `update`; a new way to reach old content must do the same.
 - **Trash (D29): `delete` on the collection gates the whole surface** — who can delete can list,
   restore, and destroy those snapshots; no new action. Listing compiles the caller's own/published
   delete-conditions into the query (`TrashScope`, mirroring `compileReadFilter` — never post-filter);

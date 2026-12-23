@@ -190,6 +190,19 @@ describe('admin framed viewer (D60)', () => {
     expect(meta[0]).not.toHaveProperty('data');
   });
 
+  it('the edit page opens for a reader without history; the compare page is refused (D71)', async () => {
+    const own = await (await get(base)).text();
+    expect(own).toContain(`${base}/restore`);
+
+    const reader = await login('rae@remill.test', 'password1');
+    const page = await get(base, reader);
+    expect(page.status).toBe(200);
+    expect(await page.text()).not.toContain(`${base}/restore`);
+    const compare = await get(`${base}/revisions`, reader);
+    expect(compare.status).not.toBe(200);
+    expect(await compare.text()).not.toContain('First');
+  });
+
   it('offers review links only where a comment panel renders', async () => {
     const opts = { secret: env.SESSION_SECRET, baseUrl: 'http://test' };
     // Framed: the panel sits in the viewer shell beside the frame.

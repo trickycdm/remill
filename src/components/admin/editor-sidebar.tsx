@@ -416,42 +416,45 @@ export function EditorSidebar(props: EditorSidebarProps): JSX.Element {
           </RailSection>
 
           {/* ── Revisions — the latest few; the full history (and compare) is
-              the revisions page, so this never grows the rail. ────────────── */}
-          <RailSection
-            title="Revisions"
-            aside={
-              props.revisions.length >= 2 ? (
-                <a href={`/admin/c/${props.slug}/${props.id}/revisions`} class={RAIL_LINK}>
-                  Compare
+              the revisions page, so this never grows the rail. Empty for
+              someone who may only read (D71). ─────────────────────────────── */}
+          {props.revisions.length ? (
+            <RailSection
+              title="Revisions"
+              aside={
+                props.revisions.length >= 2 ? (
+                  <a href={`/admin/c/${props.slug}/${props.id}/revisions`} class={RAIL_LINK}>
+                    Compare
+                  </a>
+                ) : undefined
+              }
+            >
+              <ol class="flex flex-col gap-2 text-sm">
+                {props.revisions.slice(0, RAIL_REVISIONS).map((r) => (
+                  <li class="flex items-center justify-between gap-2">
+                    <span class="font-mono text-xs text-ink-subtle">
+                      #{r.revision} · {r.savedAt.slice(0, 16).replace('T', ' ')}
+                    </span>
+                    {r.revision === props.revisions[0]?.revision ? (
+                      <span class="text-xs font-medium text-ink-subtle">Current</span>
+                    ) : (
+                      <form method="post" action={`/admin/c/${props.slug}/${props.id}/restore`} class="contents">
+                        <input type="hidden" name="revision" value={String(r.revision)} />
+                        <button type="submit" class={cx(RAIL_LINK, 'text-xs')}>
+                          Restore
+                        </button>
+                      </form>
+                    )}
+                  </li>
+                ))}
+              </ol>
+              {props.revisions.length > RAIL_REVISIONS ? (
+                <a href={`/admin/c/${props.slug}/${props.id}/revisions`} class={cx(RAIL_LINK, 'self-start')}>
+                  All {props.revisions.length} revisions
                 </a>
-              ) : undefined
-            }
-          >
-            <ol class="flex flex-col gap-2 text-sm">
-              {props.revisions.slice(0, RAIL_REVISIONS).map((r) => (
-                <li class="flex items-center justify-between gap-2">
-                  <span class="font-mono text-xs text-ink-subtle">
-                    #{r.revision} · {r.savedAt.slice(0, 16).replace('T', ' ')}
-                  </span>
-                  {r.revision === props.revisions[0]?.revision ? (
-                    <span class="text-xs font-medium text-ink-subtle">Current</span>
-                  ) : (
-                    <form method="post" action={`/admin/c/${props.slug}/${props.id}/restore`} class="contents">
-                      <input type="hidden" name="revision" value={String(r.revision)} />
-                      <button type="submit" class={cx(RAIL_LINK, 'text-xs')}>
-                        Restore
-                      </button>
-                    </form>
-                  )}
-                </li>
-              ))}
-            </ol>
-            {props.revisions.length > RAIL_REVISIONS ? (
-              <a href={`/admin/c/${props.slug}/${props.id}/revisions`} class={cx(RAIL_LINK, 'self-start')}>
-                All {props.revisions.length} revisions
-              </a>
-            ) : null}
-          </RailSection>
+              ) : null}
+            </RailSection>
+          ) : null}
 
           {/* ── Delete (isolated destructive action, quietly footed) ────────── */}
           <div class="border-t border-border pt-4">

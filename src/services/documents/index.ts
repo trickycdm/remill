@@ -981,6 +981,12 @@ export async function getSharedDocument(
   return { doc, def };
 }
 
+/**
+ * Revision history with each revision's full data, newest first. Gated on
+ * `update`, not `read` (D71): history holds drafts and text an editor removed
+ * on purpose, so whoever can only read the document sees the current one only.
+ * To list dates and numbers, use `listRevisionMeta`: this loads every copy.
+ */
 export async function listRevisions(
   db: Database,
   principal: Principal,
@@ -991,7 +997,7 @@ export async function listRevisions(
   const grant = await authorize(
     db,
     principal,
-    'read',
+    'update',
     { collection: collectionSlug, documentId: id },
     now,
   );
@@ -999,7 +1005,8 @@ export async function listRevisions(
 }
 
 /** Revision history without the data (number, author, time), newest first —
- *  the framed viewer's Versions list (D60). Read-gated like `listRevisions`. */
+ *  the edit rail and the viewer's Versions list. Gated on `update`, like
+ *  `listRevisions`. */
 export async function listRevisionMeta(
   db: Database,
   principal: Principal,
@@ -1007,7 +1014,7 @@ export async function listRevisionMeta(
   id: string,
   now: string,
 ) {
-  const grant = await authorize(db, principal, 'read', { collection: collectionSlug, documentId: id }, now);
+  const grant = await authorize(db, principal, 'update', { collection: collectionSlug, documentId: id }, now);
   return dq.listRevisionMeta(db, id, grant);
 }
 

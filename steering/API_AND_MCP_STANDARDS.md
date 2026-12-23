@@ -217,7 +217,7 @@ tokens** as REST.
     comes back as LITERAL markdown via the `McpTextResult` transport passthrough, never
     JSON-quoted; REST parity: `GET /api/c/:c/:id?render=&budget=` → `text/markdown`, params
     advertised in OpenAPI; unknown render → the standard 422 listing the available names),
-    `get_backlinks` (reverse links, read-gated), `list_revisions` (read-gated, D34),
+    `get_backlinks` (reverse links, read-gated), `list_revisions` (update-gated — history holds drafts and removed text, D71),
     `restore_revision` (update-gated — restoring a revision IS an update, D34),
     `create_document` (`{collection, data}`), `update_document`
     (`{collection, id, expectedRevision, data, resolves?}`), `delete_document` (delete-gated;

@@ -9,7 +9,7 @@ import { getCollectionOrThrow, countExposableDocuments } from '@/services/collec
 import {
   getDocument,
   updateDocument,
-  listRevisions,
+  listRevisionMeta,
   getBacklinks,
   getAuthorName,
   parseExpectedRevision,
@@ -48,7 +48,9 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
   const principal = requirePrincipal(c);
   const now = nowIso();
   const doc = await getDocument(db, principal, slug, id, now);
-  const revisions = await listRevisions(db, principal, slug, id, now);
+  // History is for those who may update (D71); a reader's rail has none.
+  const canUpdate = await canAuthorize(db, principal, 'update', { collection: slug, documentId: id }, now);
+  const revisions = canUpdate ? await listRevisionMeta(db, principal, slug, id, now) : [];
   const backlinks = await getBacklinks(db, principal, slug, id, now);
   const settings = await getSettings(db);
 

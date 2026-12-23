@@ -69,6 +69,50 @@ describe('REST API — integration through the Hono app', () => {
     ).token;
   });
 
+  it('keeps past revisions to those who may update the document (D71)', async () => {
+    const created = await req('/api/c/posts', {
+      method: 'POST',
+      headers: { ...auth(editorToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Launch', body: 'Codename Falcon, budget 40k.' }),
+    });
+    const id = created.json.data.id as string;
+    await req(`/api/c/posts/${id}`, {
+      method: 'PATCH',
+      headers: { ...auth(editorToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: 'We launched.' }),
+    });
+    await req(`/api/c/posts/${id}/publish`, { method: 'POST', headers: auth(editorToken) });
+
+    // The published document is public; what was cut from it before is not.
+    expect((await req(`/api/c/posts/${id}`)).status).toBe(200);
+    for (const headers of [undefined, auth(readerToken)]) {
+      const r = await req(`/api/c/posts/${id}/revisions`, { headers });
+      expect(r.status).toBe(403);
+      expect(JSON.stringify(r.json)).not.toContain('Falcon');
+    }
+
+    const editor = await req(`/api/c/posts/${id}/revisions`, { headers: auth(editorToken) });
+    expect(editor.status).toBe(200);
+    expect(JSON.stringify(editor.json)).toContain('Falcon');
+  });
+
+  it('shows an author the history of their own document only (D71)', async () => {
+    const tokenFor = async (name: string) => {
+      const principalId = await access.createAgent(db, admin, name, NOW);
+      await access.assignRole(db, admin, principalId, 'author', '*', NOW);
+      return (await access.issueToken(db, admin, { principalId, name: 't' }, NOW)).token;
+    };
+    const [mine, theirs] = [await tokenFor('author-a'), await tokenFor('author-b')];
+    const created = await req('/api/c/posts', {
+      method: 'POST',
+      headers: { ...auth(mine), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Mine' }),
+    });
+    const path = `/api/c/posts/${created.json.data.id}/revisions`;
+    expect((await req(path, { headers: auth(mine) })).status).toBe(200);
+    expect((await req(path, { headers: auth(theirs) })).status).toBe(403);
+  });
+
   it('rejects an invalid token with 401', async () => {
     const r = await req('/api/c/posts', { headers: auth('rmk_bogus') });
     expect(r.status).toBe(401);

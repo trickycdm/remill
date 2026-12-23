@@ -694,11 +694,12 @@ export async function buildToolsForPrincipal(
     },
     {
       name: 'list_revisions',
-      description: 'Revision history for a document (newest first — every save appends one).',
+      description:
+        'Revision history for a document (newest first — every save appends one). Requires update permission.',
       properties: { id: ID_ARG },
       required: ['id'],
-      action: 'read',
-      permitted: (def) => can('read', def),
+      action: 'update',
+      permitted: (def) => can('update', def),
       run: async (def, args) => docs.listRevisions(db, principal, def.slug, String(args.id), now()),
     },
     {

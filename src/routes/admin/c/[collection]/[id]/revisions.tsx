@@ -57,8 +57,8 @@ function DiffBlock({ ops }: { ops: DiffOp[] }) {
 
 /**
  * GET /admin/c/:collection/:id/revisions?from=&to= — the revision compare view
- * (Phase 10): per-field LCS line diffs between two revisions. Read-authorized
- * via listRevisions; defaults to the latest two.
+ * (Phase 10): per-field LCS line diffs between two revisions. `listRevisions`
+ * requires `update` (D71); defaults to the latest two.
  */
 export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
   const user = getUser(c);

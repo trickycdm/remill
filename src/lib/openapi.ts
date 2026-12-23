@@ -363,6 +363,7 @@ function collectionPaths(def: CollectionDefinition): Record<string, unknown> {
       get: {
         tags: [tag],
         summary: `Revision history`,
+        description: 'Requires the update action: past revisions can hold removed or unpublished text (D71).',
         responses: { '200': { description: 'Revisions' } },
       },
     },
