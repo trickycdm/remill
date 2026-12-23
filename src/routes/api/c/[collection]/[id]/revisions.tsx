@@ -8,7 +8,8 @@ import { nowIso } from '@/lib/now';
 
 const factory = createFactory<{ Bindings: Env }>();
 
-/** GET /api/c/:collection/:id/revisions — revision history (newest first). */
+/** GET /api/c/:collection/:id/revisions — revision history (newest first).
+ *  Requires `update`: past revisions can hold removed or unpublished text (D71). */
 export const onRequestGet = factory.createHandlers(async (c) => {
   const now = nowIso();
   const revs = await listRevisions(

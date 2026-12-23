@@ -90,8 +90,8 @@ describe('MCP parity — delete/revisions/restore/upload (D29/D34)', () => {
       expect.arrayContaining(['delete_document', 'list_revisions', 'restore_revision', 'upload_media']),
     );
     const readerTools = (await mcp(readerToken, 'tools/list')).result!.tools!.map((t) => t.name);
-    expect(readerTools).toContain('list_revisions'); // read-gated
-    for (const hidden of ['delete_document', 'restore_revision', 'upload_media']) {
+    // list_revisions was read-gated until D71: history can hold removed text.
+    for (const hidden of ['delete_document', 'list_revisions', 'restore_revision', 'upload_media']) {
       expect(readerTools).not.toContain(hidden);
     }
   });

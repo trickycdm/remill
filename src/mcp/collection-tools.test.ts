@@ -215,7 +215,7 @@ describe('MCP document tools — a fixed set taking `collection` (D65)', () => {
     expect(writer.access).toBeUndefined(); // not a schema manager → the public projection
 
     const reader = (await fx.call(fx.tokens.maskedReader, 'describe_collection', { collection: 'reports' })).payload;
-    expect(reader.tools).toEqual(['list_documents', 'search_documents', 'get_document', 'get_backlinks', 'list_revisions']);
+    expect(reader.tools).toEqual(['list_documents', 'search_documents', 'get_document', 'get_backlinks']);
     expect(reader.dataSchema).toBeUndefined();
     expect(reader.renders).toEqual([]);
 
