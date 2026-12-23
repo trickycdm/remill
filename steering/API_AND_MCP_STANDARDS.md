@@ -135,6 +135,9 @@ revisions; media upload; `/media/:id[/:variant]` serving; **item-grant sharing**
   (conditions applied in-query); `POST /api/trash/:id/restore` restores under the original id
   (409 when the collection is gone or the id/unique value was re-taken);
   `DELETE /api/trash/:id` destroys permanently.
+- **Clearing a field**: `null` on an update (REST `PATCH`, MCP `update_document`) empties an optional
+  field; on a required one it is a validation error. A `json` field keeps `null` as its value. A key
+  that is not sent is not touched.
 - **Scheduled publishing (D32)**: `POST /api/c/:collection/:id/schedule` with body
   `{publishAt: "<ISO-8601>" | null}` (null cancels). Publish-gated, lifecycle collections only,
   drafts only (scheduling a published doc is a 400; a past time publishes on the next per-minute

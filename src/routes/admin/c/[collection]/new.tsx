@@ -31,6 +31,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
       <Script src="/src/client/markdown-editor.ts" />
       <Script src="/src/client/media-picker.ts" />
       <Script src="/src/client/relation-picker.ts" />
+      <Script src="/src/client/unsaved-changes.ts" />
       <PageHeader
         breadcrumb={[
           { label: 'Content', href: '/admin/c' },

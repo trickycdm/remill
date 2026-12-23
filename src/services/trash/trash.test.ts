@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { createTestD1 } from '@/test/d1';
 import { getDb, type Database } from '@/db/client';
 import { eq } from 'drizzle-orm';
-import { documentIndex, documentRevisions } from '@/db/schema';
+import { documentIndex, documentRevisions, documentTrash } from '@/db/schema';
 import * as collectionsService from '@/services/collections';
 import * as docs from '@/services/documents';
 import { listTrash, restoreDocument, deleteForever, purgeExpiredTrash } from '@/services/trash';
@@ -95,6 +95,23 @@ describe('trash — snapshot-then-delete + restore (D29)', () => {
     // Trash entry consumed.
     expect((await listTrash(db, admin, {}, LATER)).rows).toHaveLength(0);
     await expect(restoreDocument(db, admin, rows[0].id, LATER)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('a large, much-edited document fits in one trash row, with the newest history that fits', async () => {
+    const big = (n: number) => `${n} ${'é"'.repeat(75_000)}`; // ~300 KB as stored JSON
+    const doc = await makePost('Heavy');
+    for (let n = 2; n <= 12; n++) await docs.updateDocument(db, admin, 'posts', doc.id, { body: big(n) }, NOW);
+    await docs.deleteDocument(db, admin, 'posts', doc.id, LATER);
+
+    const [row] = await db.select().from(documentTrash);
+    const bytes = new TextEncoder().encode(row.dataJson + row.revisionsJson).length;
+    expect(bytes).toBeLessThan(2_000_000); // D1's row limit, which the test database does not enforce
+    const kept = (JSON.parse(row.revisionsJson) as { revision: number }[]).map((r) => r.revision);
+    expect(kept.length).toBeGreaterThan(1);
+    expect(kept).toEqual(Array.from({ length: kept.length }, (_, i) => 12 - i));
+
+    await restoreDocument(db, admin, row.id, LATER);
+    expect((await docs.getDocument(db, admin, 'posts', doc.id, LATER)).data.body).toBe(big(12));
   });
 
   it('restore preserves visibility (D50)', async () => {

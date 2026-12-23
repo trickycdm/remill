@@ -122,7 +122,8 @@ export function parseCollectionForm(body: RawBody, existing?: CollectionDefiniti
       unique: `field_${i}_unique` in body || undefined,
       config:
         type === 'select'
-          ? { options: parseOptions(body, i) }
+          ? // Only the options have a control; `multiple` and the like carry over.
+            { ...(prior(key, type)?.config as object | undefined), options: parseOptions(body, i) }
           : type === 'relation'
             ? parseRelationConfig(body, i)
             : prior(key, type)?.config,

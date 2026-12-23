@@ -8,9 +8,14 @@
 /** Days a trashed document stays restorable before the daily purge removes it. */
 export const TRASH_RETENTION_DAYS = 30;
 
-/** Newest revisions snapshotted into a trash entry (bounds `revisions_json`
- *  well under D1 row-size limits; older history is forfeited on delete). */
+/** Newest revisions snapshotted into a trash entry; older history is forfeited
+ *  on delete. A large document keeps fewer: see TRASH_MAX_ROW_BYTES. */
 export const TRASH_MAX_REVISIONS = 20;
+
+/** Bytes a trash entry's document and revisions may take together. D1 refuses a
+ *  row over 2,000,000 bytes, which would make the document impossible to
+ *  delete; the margin covers the other columns. */
+export const TRASH_MAX_ROW_BYTES = 1_900_000;
 
 /** Days an outbox event stays pollable before the daily prune (D33). Cursor
  *  gaps after pruning are legal — `since` is a horizon, not a contiguous log. */

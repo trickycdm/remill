@@ -6,7 +6,7 @@ import type { CollectionDefinition, FieldDescriptor } from '@/fields/types';
 /**
  * coerceAdminForm — the admin-surface glue that turns a form POST into the typed
  * shape the documents service validates. Covers the three correctness fixes:
- *   COR-2 blank optional fields are omitted (not sent as '').
+ *   COR-2 blank optional fields are cleared (an explicit undefined, not '').
  *   COR-1 datetime-local is coerced to full ISO-8601 UTC.
  *   COR-4 multi-select persists as an array (incl. the single-choice edge).
  */
@@ -28,13 +28,13 @@ const def: CollectionDefinition = {
 const schemaFor = (key: string) =>
   resolveField(def.fields.find((f) => f.key === key) as FieldDescriptor).valueSchema;
 
-describe('coerceAdminForm — COR-2 blank optional fields are omitted', () => {
-  it('drops empty optional select / media / json instead of sending ""', () => {
+describe('coerceAdminForm — COR-2 blank optional fields are cleared', () => {
+  it('sends an explicit undefined for an emptied select / media / json, never ""', () => {
     const out = coerceAdminForm(def, { title: 'Hi', cat: '', hero: '', meta: '' });
     expect(out.title).toBe('Hi');
-    expect('cat' in out).toBe(false);
-    expect('hero' in out).toBe(false);
-    expect('meta' in out).toBe(false);
+    expect(out).toHaveProperty('cat', undefined);
+    expect(out).toHaveProperty('hero', undefined);
+    expect(out).toHaveProperty('meta', undefined);
   });
 
   it("proves the fix matters: '' would be rejected but undefined (omitted) passes", () => {
@@ -67,9 +67,9 @@ describe('coerceAdminForm — COR-4 multi-select persists as an array', () => {
     expect(schemaFor('roles').safeParse(out.roles).success).toBe(true);
   });
 
-  it('omits an empty optional multi-select', () => {
-    const out = coerceAdminForm(def, { title: 'Hi', roles: '' });
-    expect('roles' in out).toBe(false);
+  it('clears an optional multi-select with nothing chosen, which posts no key at all', () => {
+    expect(coerceAdminForm(def, { title: 'Hi', roles: '' })).toHaveProperty('roles', undefined);
+    expect(coerceAdminForm(def, { title: 'Hi' })).toHaveProperty('roles', undefined);
   });
 
   it('single (non-multiple) select still coerces to a string and validates', () => {
@@ -92,8 +92,12 @@ describe('coerceAdminForm — COR-1 datetime coercion', () => {
     expect(schemaFor('publishAt').safeParse(out.publishAt).success).toBe(true);
   });
 
-  it('omits a blank optional datetime', () => {
-    const out = coerceAdminForm(def, { title: 'Hi', publishAt: '' });
-    expect('publishAt' in out).toBe(false);
+  it('clears a blank optional datetime', () => {
+    expect(coerceAdminForm(def, { title: 'Hi', publishAt: '' })).toHaveProperty('publishAt', undefined);
+  });
+
+  it('leaves alone a field the form did not post', () => {
+    const out = coerceAdminForm(def, { title: 'Hi' });
+    for (const key of ['cat', 'hero', 'meta', 'publishAt']) expect(key in out).toBe(false);
   });
 });

@@ -13,6 +13,7 @@ import {
   getBacklinks,
   getAuthorName,
   parseExpectedRevision,
+  type LifecycleChange,
 } from '@/services/documents';
 import { getSettings } from '@/services/settings';
 import { resolveBaseUrl } from '@/lib/base-url';
@@ -21,6 +22,8 @@ import { hasLifecycle } from '@/lib/lifecycle';
 import { getShareOverview, canSeeSharing } from '@/services/sharing';
 import { canAuthorize } from '@/access';
 import { coerceAdminForm } from '@/lib/admin-form';
+import { datetimeLocalToIso } from '@/fields/datetime';
+import { InputValidationError } from '@/lib/errors';
 import { nowIso } from '@/lib/now';
 import { dsRedirect } from '@/lib/datastar-response';
 import { AdminShell, navKeyForCollection } from '@/components/layouts/admin-shell';
@@ -36,6 +39,25 @@ import { hasAnnotatableFields, listThreads } from '@/services/comments';
 import { CommentsSection } from '@/components/admin/review-section';
 
 const factory = createFactory<{ Bindings: Env }>();
+
+/** What the pressed button asks for besides saving: the rail's Publish,
+ *  Unpublish, Schedule and Cancel schedule submit the editor form with `_then`. */
+function lifecycleOf(body: Record<string, unknown>): LifecycleChange | undefined {
+  switch (body._then) {
+    case 'publish':
+    case 'unpublish':
+      return body._then;
+    case 'schedule':
+      if (!body._publish_at) {
+        throw new InputValidationError([{ message: 'Choose the date and time to publish at.' }]);
+      }
+      return { publishAt: datetimeLocalToIso(String(body._publish_at)) };
+    case 'unschedule':
+      return { publishAt: null };
+    default:
+      return undefined;
+  }
+}
 
 /** GET /admin/c/:collection/:id — the generated edit form + publish + revisions. */
 export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
@@ -114,6 +136,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
       <Script src="/src/client/markdown-editor.ts" />
       <Script src="/src/client/media-picker.ts" />
       <Script src="/src/client/relation-picker.ts" />
+      <Script src="/src/client/unsaved-changes.ts" />
       <PageHeader
         breadcrumb={[
           { label: 'Content', href: '/admin/c' },
@@ -180,6 +203,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
           id={id}
           doc={doc}
           revisions={revisions}
+          canUpdate={canUpdate}
           authorName={authorName}
           settings={settings}
           baseUrl={baseUrl}
@@ -198,7 +222,8 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
   );
 });
 
-/** POST /admin/c/:collection/:id — validate + update. */
+/** POST /admin/c/:collection/:id — validate + update, and publish or schedule
+ *  in the same save when that is the button pressed (D72). */
 export const onRequestPost = factory.createHandlers(requireAuth(), async (c) => {
   const db = getDb(c.env.DB);
   const slug = pathParam(c, 'collection');
@@ -211,6 +236,7 @@ export const onRequestPost = factory.createHandlers(requireAuth(), async (c) => 
   try {
     await updateDocument(db, requirePrincipal(c), slug, id, input, nowIso(), {
       expectedRevision: parseExpectedRevision(body._revision),
+      lifecycle: lifecycleOf(body),
     });
     return dsRedirect(c, `/admin/c/${slug}/${id}`);
   } catch (err) {

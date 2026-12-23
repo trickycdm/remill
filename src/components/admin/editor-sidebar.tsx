@@ -86,6 +86,10 @@ type EditorSidebarProps =
       id: string;
       doc: DocumentRecord;
       revisions: readonly Revision[];
+      /** May save this document. Then Publish and Schedule submit the editor
+       *  form, so they take unsaved changes with them (D72); otherwise they
+       *  only change the status. */
+      canUpdate: boolean;
       authorName: string;
       settings?: SiteSettings;
       /** The site's absolute base URL (resolveBaseUrl), for showing the unlisted
@@ -268,50 +272,72 @@ export function EditorSidebar(props: EditorSidebarProps): JSX.Element {
           </Button>
 
           {props.mode === 'edit' && props.def.workflow?.draftPublish ? (
-            <form method="post" action={`/admin/c/${props.slug}/${props.id}/publish`} class="contents">
-              <input type="hidden" name="publish" value={props.doc.status === 'published' ? '0' : '1'} />
-              <Button type="submit" variant="secondary" class="w-full">
+            props.canUpdate ? (
+              <Button
+                type="submit"
+                form={props.formId}
+                name="_then"
+                value={props.doc.status === 'published' ? 'unpublish' : 'publish'}
+                variant="secondary"
+                class="w-full"
+              >
                 {props.doc.status === 'published' ? 'Unpublish' : 'Publish'}
               </Button>
-            </form>
+            ) : (
+              <form method="post" action={`/admin/c/${props.slug}/${props.id}/publish`} class="contents">
+                <input type="hidden" name="publish" value={props.doc.status === 'published' ? '0' : '1'} />
+                <Button type="submit" variant="secondary" class="w-full">
+                  {props.doc.status === 'published' ? 'Unpublish' : 'Publish'}
+                </Button>
+              </form>
+            )
           ) : null}
 
           {/* Scheduled publishing (D32) — drafts only; a published doc can't
               hold a schedule (manual publish clears any pending one). */}
-          {props.mode === 'edit' && props.def.workflow?.draftPublish && props.doc.status === 'draft' ? (
+          {props.mode === 'edit' && props.canUpdate && props.def.workflow?.draftPublish && props.doc.status === 'draft' ? (
             props.doc.publishAt ? (
-              <form
-                method="post"
-                action={`/admin/c/${props.slug}/${props.id}/schedule`}
-                class="flex flex-col gap-2 border-t border-border pt-3"
-              >
-                <input type="hidden" name="op" value="cancel" />
+              <div class="flex flex-col gap-2 border-t border-border pt-3">
                 <p class="text-sm text-ink-muted">
                   Scheduled for <strong class="font-medium text-ink">{formatDate(props.doc.publishAt, props.settings)}</strong>
                 </p>
-                <Button type="submit" variant="secondary" size="sm" class="w-full">
+                <Button
+                  type="submit"
+                  form={props.formId}
+                  name="_then"
+                  value="unschedule"
+                  variant="secondary"
+                  size="sm"
+                  class="w-full"
+                >
                   Cancel schedule
                 </Button>
-              </form>
+              </div>
             ) : (
               <details class="group border-t border-border pt-3">
                 <summary class="inline-flex cursor-pointer list-none items-center gap-1 text-sm font-medium text-accent-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                   <DisclosureChevron />
                   Schedule for later
                 </summary>
-                <form
-                  method="post"
-                  action={`/admin/c/${props.slug}/${props.id}/schedule`}
-                  class="mt-3 flex flex-col gap-2"
-                >
+                <div class="mt-3 flex flex-col gap-2">
                   <label for="rm-publish-at" class="text-sm font-medium text-ink-muted">
                     Publish at
                   </label>
-                  <Input id="rm-publish-at" name="publish_at" type="datetime-local" size="sm" required />
-                  <Button type="submit" variant="secondary" size="sm" class="w-full">
+                  {/* Not `required`: it belongs to the editor form, and a plain
+                      Save must not demand a date. The server asks for one. */}
+                  <Input id="rm-publish-at" form={props.formId} name="_publish_at" type="datetime-local" size="sm" />
+                  <Button
+                    type="submit"
+                    form={props.formId}
+                    name="_then"
+                    value="schedule"
+                    variant="secondary"
+                    size="sm"
+                    class="w-full"
+                  >
                     Schedule
                   </Button>
-                </form>
+                </div>
               </details>
             )
           ) : null}

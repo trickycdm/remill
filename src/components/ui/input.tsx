@@ -13,6 +13,8 @@ import { CONTROL_H, type ControlSize } from '@/components/ui/control';
 import { cx } from '@/components/ui/cx';
 
 interface InputProps {
+  /** The id of the form this control belongs to, when it sits outside it. */
+  form?: string;
   id?: string;
   name?: string;
   type?: 'text' | 'email' | 'password' | 'search' | 'url' | 'tel' | 'number' | 'date' | 'datetime-local' | 'time';

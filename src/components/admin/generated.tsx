@@ -13,7 +13,8 @@ import type { ExpandedDocument } from '@/services/documents';
 import type { SiteSettings } from '@/services/settings';
 import { formatDate } from '@/lib/format-date';
 import { hasLifecycle } from '@/lib/lifecycle';
-import { titleOf } from '@/lib/def-helpers';
+import { adminDocumentHref, titleOf } from '@/lib/def-helpers';
+import { SAVE_FORM_HEADER } from '@/lib/save-error';
 import { Table, TableHead, TableBody, TableRow, TableHeaderCell, TableCell, Button, Badge, Checkbox, EmptyState } from '@/components/ui';
 import { VisibilityStamp } from '@/components/admin/visibility-stamp';
 
@@ -88,7 +89,7 @@ export function GeneratedForm({
       id={id}
       class="flex flex-col gap-6"
       data-signals="{busy: false}"
-      data-on:submit={`@post('${action}', {contentType: 'form'})`}
+      data-on:submit={`@post('${action}', {contentType: 'form', headers: {'${SAVE_FORM_HEADER}': '1'}})`}
     >
       {/* The revision this edit is based on (D54) — the save fails with a clear
           conflict instead of overwriting a newer save (e.g. an agent's). */}
@@ -190,7 +191,7 @@ export function GeneratedTable({
                   // viewer — the page itself, with Edit one click away — not
                   // on a form of html source.
                   <a
-                    href={`/admin/c/${def.slug}/${doc.id}${def.renderMode === 'frame' || def.renderMode === 'inline' ? '/view' : ''}`}
+                    href={adminDocumentHref(def, doc.id)}
                     class="font-medium text-accent-text hover:underline"
                   >
                     <FieldCell field={f} value={doc.data[f.key]} />
