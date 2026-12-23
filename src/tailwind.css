@@ -290,6 +290,99 @@
   }
 }
 
+/* Editing a page's text in place (D69). Unlayered, like the review rules below.
+   The server marks editable elements with `data-rm-src`; src/client/page-edit.ts
+   makes one of them editable at a time. The page looks as it does to a reader
+   until the pointer is over a piece of text, which is then outlined; where
+   there is no pointer to hover with (touch), every editable piece carries a
+   faint outline instead. The outlines sit on the AUTHOR'S page, whose
+   background is theirs (white unless they set one), so they use one fixed ink
+   instead of a theme token. The bar and the hint are appended to <body>,
+   outside the page's scoped styles. No transitions: nothing here moves. */
+[data-rm-editing] [data-rm-src] {
+  outline-offset: 2px;
+  border-radius: 2px;
+  cursor: text;
+}
+[data-rm-editing] [data-rm-src]:hover {
+  outline: 2px dashed #0078bf;
+}
+@media (hover: none) {
+  [data-rm-editing] [data-rm-src] {
+    outline: 1px dashed rgb(0 120 191 / 0.45);
+  }
+}
+[data-rm-editing] [data-rm-src]:focus-visible,
+[data-rm-editing] [data-rm-src][data-rm-edit-active] {
+  outline: 2px solid #0078bf;
+}
+.rm-edit-hint {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.rm-edit-bar {
+  position: absolute;
+  /* Under the viewer's sticky bar (z-30), which it scrolls beneath. */
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: min(28rem, calc(100vw - 1rem));
+  padding: 0.375rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-lg);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+.rm-edit-button {
+  min-height: 1.75rem;
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  font-weight: 500;
+  cursor: pointer;
+}
+.rm-edit-button:hover {
+  background: var(--color-hover);
+}
+.rm-edit-button:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+.rm-edit-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.rm-edit-save {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-fg);
+}
+.rm-edit-save:hover {
+  border-color: var(--color-accent-hover);
+  background: var(--color-accent-hover);
+}
+.rm-edit-keys {
+  padding-inline: 0.25rem;
+  color: var(--color-ink-muted);
+}
+.rm-edit-error {
+  flex-basis: 100%;
+  padding-inline: 0.25rem;
+  color: var(--color-danger);
+}
+.rm-edit-error:empty {
+  display: none;
+}
+
 /* Document review (D55, D67). Deliberately UNLAYERED: the panel's own markup
    carries utility classes (`border-l`, `bg-surface`, `hidden`, `lg:hidden`, …)
    and the layouts below must override them; layered rules lose to utilities

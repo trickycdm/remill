@@ -140,6 +140,117 @@ describe('prepareInlineDocument', () => {
   });
 });
 
+describe('prepareInlineDocument — edit mode (D69)', () => {
+  const source = `<!doctype html>
+<html><head><title>T</title>
+<style>body{margin:0}</style>
+<script>window.early = 1;</script>
+</head>
+<body onload="boot()">
+<h1 class="top">Report &amp; plan</h1>
+<p onclick="go()" id="lead">Click <b>me</b> now.</p>
+<p>Run <a href="#" onclick="go()">this</a> one.</p>
+<div class="kpi"><div class="v">8 of 43</div></div>
+<svg viewBox="0 0 1 1" onload="draw()"><circle r="1" onclick="hit()" /><rect/></svg>
+<p id="out"></p>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>document.getElementById('out').textContent = '<p>made by script</p>';</script>
+</body></html>`;
+
+  /** Every marked element in the output: its tag, and the source slice its marker names. */
+  const marked = (html: string) =>
+    [...html.matchAll(/<([a-z0-9]+) data-rm-src="(\d+):(\d+)" data-rm-sum="[0-9a-f]{8}"/g)].map((m) => ({
+      tag: m[1],
+      inner: source.slice(Number(m[2]), Number(m[3])),
+    }));
+
+  it('leaves view mode exactly as it was', () => {
+    expect(prepareInlineDocument(source, { mode: 'view' })).toEqual(prepareInlineDocument(source));
+    const { html } = prepareInlineDocument(source);
+    expect(html).toContain('window.early');
+    expect(html).toContain('onclick="go()"');
+    expect(html).not.toContain('data-rm-src');
+  });
+
+  it('leaves every script out, inline or external', () => {
+    const { html } = prepareInlineDocument(source, { mode: 'edit' });
+    expect(html).not.toMatch(/<script|<\/script/i);
+    expect(html).not.toContain('window.early');
+    expect(html).not.toContain('made by script');
+    expect(html).not.toContain('chart.js');
+    expect(html).toContain('<p id="out"></p>');
+  });
+
+  it('strips inline event handlers and keeps the other attributes', () => {
+    const { html } = prepareInlineDocument(source, { mode: 'edit' });
+    expect(html).not.toMatch(/\son[a-z]+=/i);
+    expect(html).toContain('id="lead"');
+    // The link is itself editable, so its rebuilt tag carries the marker too.
+    expect(html).toMatch(/<a data-rm-src="\d+:\d+" data-rm-sum="[0-9a-f]{8}" href="#">this<\/a>/);
+    // A self-closing tag in foreign content stays self-closing.
+    expect(html).toContain('<circle r="1" />');
+    expect(html).toContain('<rect/>');
+  });
+
+  it("marks each editable element with where its inner HTML sits in the source", () => {
+    const { html } = prepareInlineDocument(source, { mode: 'edit' });
+    expect(marked(html)).toEqual([
+      { tag: 'h1', inner: 'Report &amp; plan' },
+      { tag: 'p', inner: 'Click <b>me</b> now.' },
+      { tag: 'a', inner: 'this' },
+      { tag: 'div', inner: '8 of 43' },
+    ]);
+    // The rest of a marked tag is as the author wrote it.
+    expect(html).toMatch(/<h1 data-rm-src="\d+:\d+" data-rm-sum="[0-9a-f]{8}" class="top">Report &amp; plan<\/h1>/);
+  });
+
+  it('still scopes styles and drops the document tags', () => {
+    const page = prepareInlineDocument(source, { mode: 'edit' });
+    expect(page.title).toBe('T');
+    expect(page.html).toContain(':scope{margin:0}');
+    expect(page.html).not.toMatch(/<\/?body|<\/?html|<\/?head/i);
+  });
+
+  it('drops a script the source never closes, to the end of the document', () => {
+    const { html } = prepareInlineDocument('<p>Kept</p><script>var open = 1;', { mode: 'edit' });
+    expect(html).toMatch(/^<p data-rm-src="3:7" data-rm-sum="[0-9a-f]{8}">Kept<\/p>$/);
+  });
+
+  it('places markers and drops correctly after an end tag written across lines', () => {
+    // `</a\n>` is how Prettier closes a long line; htmlparser2 then reports the
+    // next tag as starting inside it.
+    const page = '<div>One</div\n><h2>Two</h2><script>x()</script\n><p onclick="go()">Three</p>';
+    const { html } = prepareInlineDocument(page, { mode: 'edit' });
+    expect(html.replace(/ data-rm-(src|sum)="[^"]*"/g, '')).toBe('<div>One</div\n><h2>Two</h2><p>Three</p>');
+    expect([...html.matchAll(/data-rm-src="(\d+):(\d+)"/g)].map((m) => page.slice(Number(m[1]), Number(m[2])))).toEqual([
+      'One',
+      'Two',
+      'Three',
+    ]);
+    // View mode has the same parser underneath: the document tags still drop cleanly.
+    expect(prepareInlineDocument('<html><body\n><p>Hi</p></body\n></html\n>').html).toBe('<p>Hi</p>');
+  });
+
+  it('drops a self-closing script in SVG without taking the rest of the page', () => {
+    const { html } = prepareInlineDocument('<svg><script href="/x.js"/><rect/></svg><p>After</p>', { mode: 'edit' });
+    expect(html).toMatch(/^<svg><rect\/><\/svg><p data-rm-src="\d+:\d+" data-rm-sum="[0-9a-f]{8}">After<\/p>$/);
+  });
+
+  it('drops a title that carries a handler, like any other title', () => {
+    const page = prepareInlineDocument('<title onclick="x()">T</title><p>Body</p>', { mode: 'edit' });
+    expect(page.title).toBe('T');
+    expect(page.html).not.toContain('<title');
+  });
+
+  it("removes markers the page's own markup carries, so only the server's count", () => {
+    const { html } = prepareInlineDocument(
+      '<div data-rm-src="0:5" data-rm-sum="deadbeef"><img src="a.png" alt=""></div><p data-rm-src="0:1">Real</p>',
+      { mode: 'edit' },
+    );
+    expect(html).toMatch(/^<div><img src="a.png" alt=""><\/div><p data-rm-src="\d+:\d+" data-rm-sum="[0-9a-f]{8}">Real<\/p>$/);
+  });
+});
+
 describe('inlinePageHtml', () => {
   const def = (renderMode: CollectionDefinition['renderMode']) =>
     ({

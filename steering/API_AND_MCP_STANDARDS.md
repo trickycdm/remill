@@ -53,7 +53,8 @@ validation or authorization step that lives only in one surface.
 ## Error & response shapes
 
 - Validation errors return the **same Zod issue shape** the admin uses — one error contract across
-  surfaces. Shape: `400 { error, code: 'VALIDATION', issues: [...] }`.
+  surfaces. Shape: `422 { error, code: 'VALIDATION', details: [{ path, message }] }`
+  (`InputValidationError`); a body that is not JSON at all is `400`.
 - Denials return the structured 403 from ACCESS_CONTROL.md:
   `403 { error, code: 'FORBIDDEN', missing: { action, collection } }`.
 - Other failures follow ERROR_HANDLING.md: `{ error, code }` with the machine-readable code.
@@ -61,6 +62,21 @@ validation or authorization step that lives only in one surface.
   REST exposes it as `ETag` and accepts it back as `If-Match` on PATCH, MCP `update_document` takes
   it as `expectedRevision`. Any new surface that writes a document must accept the expected
   revision and pass it to the service — don't add a write path that can only overwrite blind.
+- **Passage-level edits (D70).** To change part of a long text field, an agent sends exact-text
+  replacements instead of the whole value: MCP `update_document` takes `edits` beside `data`
+  (`[{ field, find, replace, occurrence? }]`), REST takes them at
+  `POST /api/c/:collection/:id/edits` (`If-Match` as on PATCH). `find` is a literal substring of
+  an `html`, `markdown` or `text` field and must match exactly once unless `occurrence` says
+  which; a miss or an ambiguous match is a validation error that states the count, never a
+  best-effort guess. `data` and `edits` save together as one revision. One service,
+  `updateDocumentWithEdits`, backs both.
+- **A change that depends on what is stored is computed inside the save.** Pass `updateDocument`
+  a function instead of field values (`UpdateInput`): it receives the stored document after the
+  permission and revision checks and returns the values to write. Never read a document in one
+  call and write what you worked out in another — that is two reads, extra audit rows, and a
+  window for another save to land in. **Control arguments never share a
+  namespace with document fields:** on MCP the fields sit under `data` (D65); the REST `PATCH`
+  body IS the field map, which is why edits got their own route instead of an `edits` key there.
 - Success bodies are plain JSON — REST returns documents/collections directly, never Datastar HTML
   patches (that is the admin surface's job; keep them separate — decision from plan §2).
 

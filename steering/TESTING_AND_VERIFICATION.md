@@ -75,6 +75,13 @@ a Playwright interaction test (E2E_TESTING.md).
   an unreadable document and that totals match the filtered set — the compiled-SQL-filter guarantee.
   In-memory post-filtering would pass a naive test and leak in production; test through the query.
 - **Grant expiry**, and an **audit-row assertion on every allow and every deny path**.
+- **Rewriting a surface that carries access decisions: capture the old behaviour first.** On a
+  commit BEFORE the rewrite, record what the existing code allows for a fixture that has one
+  collection per gating axis and one principal per shape (role on `*`, role on one collection,
+  token scope masks, no role) — then hold the new code to that file, pair by pair. Prove the test
+  can fail: break the new gate on purpose and watch it go red. Worked example: D65's
+  `src/mcp/gating-golden.json` + `collection-tools.test.ts`. A later deliberate change to who may
+  do what edits the golden file in the same commit, with the reason.
 
 ## Compile-time guarantees are tests too
 

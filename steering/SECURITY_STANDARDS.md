@@ -229,6 +229,19 @@ onto the record — any field an attacker named got written. remill's fix, from 
   from becoming Datastar expressions. Its `<style>`s are scoped to the wrapper (`scopeCss`) so a
   page cannot restyle remill's own controls. Use frame mode instead for any collection whose
   writers you would not hand the viewer's session.
+- **In-place text editing (D69) does not change who is trusted with the `html` field.** Edit mode
+  leaves a page's `<script>` elements and inline handlers out so the DOM matches the stored
+  source — a correctness measure, not a sandbox: markup a determined author writes can still run
+  script there (an `<iframe srcdoc>`, constructs the two HTML parsers read differently), exactly
+  as it can in the normal view. The save path (`editPageText`) refuses anything that is not
+  balanced inline content in canonical form, and only for a range the server itself would mark as
+  editable at the revision the browser holds, whose content fingerprint matches what the browser
+  read: those checks keep a text edit from damaging the document around it, and must stay
+  strict. Tag positions for them come from `parsePage` (`src/lib/inline/page-parser.ts`), never
+  from htmlparser2's `startIndex` directly — it is wrong after an end tag such as `</a⏎>`. They are **not** sanitisation; anyone who may `update`
+  the page can still store any markup through the source form, REST or MCP (D25). The save route
+  is a script call, so it checks `Origin` (`assertSameOrigin`, §8), takes only a JSON body, and
+  answers JSON.
 - **Frame mode (D60) is how an `html` page should be shown whenever its author is not fully
   trusted with the viewer's session** — an agent, or anyone when an admin will open the page. In
   `renderMode: 'frame'` the html never reaches a remill-origin DOM: it is served from

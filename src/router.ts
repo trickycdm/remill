@@ -21,10 +21,12 @@ import * as admin_c_collection_id_restore from './routes/admin/c/[collection]/[i
 import * as admin_c_collection_id_revisions from './routes/admin/c/[collection]/[id]/revisions';
 import * as admin_c_collection_id_schedule from './routes/admin/c/[collection]/[id]/schedule';
 import * as admin_c_collection_id_share from './routes/admin/c/[collection]/[id]/share';
+import * as admin_c_collection_id_text from './routes/admin/c/[collection]/[id]/text';
 import * as admin_c_collection_id_view from './routes/admin/c/[collection]/[id]/view';
 import * as admin_c_collection_id_visibility from './routes/admin/c/[collection]/[id]/visibility';
 import * as api_c_collection_id_backlinks from './routes/api/c/[collection]/[id]/backlinks';
 import * as api_c_collection_id_comments from './routes/api/c/[collection]/[id]/comments';
+import * as api_c_collection_id_edits from './routes/api/c/[collection]/[id]/edits';
 import * as api_c_collection_id_grants from './routes/api/c/[collection]/[id]/grants';
 import * as api_c_collection_id_publish from './routes/api/c/[collection]/[id]/publish';
 import * as api_c_collection_id_revisions from './routes/api/c/[collection]/[id]/revisions';
@@ -136,11 +138,13 @@ export const loadRoutes = <T extends Env>(app: Hono<T>) => {
 	app.get('/admin/c/:collection/:id/revisions', ...admin_c_collection_id_revisions.onRequestGet);
 	app.post('/admin/c/:collection/:id/schedule', ...admin_c_collection_id_schedule.onRequestPost);
 	app.post('/admin/c/:collection/:id/share', ...admin_c_collection_id_share.onRequestPost);
+	app.post('/admin/c/:collection/:id/text', ...admin_c_collection_id_text.onRequestPost);
 	app.get('/admin/c/:collection/:id/view', ...admin_c_collection_id_view.onRequestGet);
 	app.post('/admin/c/:collection/:id/visibility', ...admin_c_collection_id_visibility.onRequestPost);
 	app.get('/api/c/:collection/:id/backlinks', ...api_c_collection_id_backlinks.onRequestGet);
 	app.get('/api/c/:collection/:id/comments', ...api_c_collection_id_comments.onRequestGet);
 	app.post('/api/c/:collection/:id/comments', ...api_c_collection_id_comments.onRequestPost);
+	app.post('/api/c/:collection/:id/edits', ...api_c_collection_id_edits.onRequestPost);
 	app.get('/api/c/:collection/:id/grants', ...api_c_collection_id_grants.onRequestGet);
 	app.post('/api/c/:collection/:id/grants', ...api_c_collection_id_grants.onRequestPost);
 	app.delete('/api/c/:collection/:id/grants', ...api_c_collection_id_grants.onRequestDelete);

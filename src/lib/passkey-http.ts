@@ -13,7 +13,8 @@ import type { Context } from 'hono';
 import type { Env } from '@/types';
 import { getDb, type Database } from '@/db/client';
 import { jsonBody } from '@/lib/api';
-import { AppError, ForbiddenError } from '@/lib/errors';
+import { AppError } from '@/lib/errors';
+import { assertSameOrigin } from '@/lib/same-origin';
 import { nowIso } from '@/lib/now';
 import { resolveRelyingParty, type RelyingParty } from '@/lib/relying-party';
 
@@ -35,7 +36,7 @@ export async function passkeyJson(
 ): Promise<Response> {
   try {
     const rp = resolveRelyingParty(c.env, c.req.url);
-    if (c.req.header('Origin') !== rp.origin) throw new ForbiddenError('Cross-origin request refused.');
+    assertSameOrigin(c);
     const body = await jsonBody(c);
     return c.json(await run({ db: getDb(c.env.DB), rp, now: nowIso(), body }));
   } catch (err) {

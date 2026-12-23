@@ -34,6 +34,8 @@ import { listCollections, getCollection } from '@/services/collections';
 import { listTemplates } from '@/templates/registry';
 import { rendersFor } from '@/templates/renders';
 import * as docs from '@/services/documents';
+import { MAX_TEXT_EDITS } from '@/lib/text-edits';
+import { parseTextEdits, updateDocumentWithEdits } from '@/services/documents/text-edits';
 import * as comments from '@/services/comments';
 import * as collectionsService from '@/services/collections';
 import { listMedia, getMediaById, uploadMedia } from '@/services/media';
@@ -719,7 +721,8 @@ export async function buildToolsForPrincipal(
       description:
         'Update a document. `data` holds only the fields that change. Pass expectedRevision — the ' +
         '`revision` from get_document your edit is based on — so a save made on a stale copy fails with ' +
-        'STALE_REVISION instead of overwriting newer work (re-read, re-apply, retry).',
+        'STALE_REVISION instead of overwriting newer work (re-read, re-apply, retry). ' +
+        'A small change to a long field is better sent as `edits`.',
       properties: {
         id: ID_ARG,
         expectedRevision: {
@@ -727,6 +730,25 @@ export async function buildToolsForPrincipal(
           description: 'The revision your edit is based on (from get_document).',
         },
         data: { type: 'object', description: 'changed field values, keyed by field key' },
+        edits: {
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_TEXT_EDITS,
+          items: {
+            type: 'object',
+            properties: {
+              field: { type: 'string' },
+              find: { type: 'string' },
+              replace: { type: 'string' },
+              occurrence: { type: 'integer', minimum: 1 },
+            },
+            required: ['field', 'find', 'replace'],
+            additionalProperties: false,
+          },
+          description:
+            'Exact-text replacements in html, markdown or text fields, applied in order: change a passage without resending the field. ' +
+            '`find` must match exactly once, or pass `occurrence` (1-based). A field may be in `data` or `edits`, not both.',
+        },
         resolves: {
           type: 'array',
           items: { type: 'string' },
@@ -734,22 +756,25 @@ export async function buildToolsForPrincipal(
             'Review thread ids (threadId from get_document render=review) this save addresses — resolved at the new revision once it saves.',
         },
       },
-      required: ['id', 'data'],
+      required: ['id'],
       action: 'update',
       permitted: (def) => can('update', def),
       run: async (def, args) => {
         const id = String(args.id);
-        const data = dataArg(args);
+        // A model often sends an unused optional argument as null.
+        const edits = args.edits == null ? null : parseTextEdits(args.edits);
+        const data = edits && args.data == null ? undefined : dataArg(args);
         const threadIds = stringList(args.resolves, 'resolves');
         // Check the threads BEFORE saving, so a bad id can't leave a saved
         // document with the threads it claimed to address still open.
         if (threadIds.length) {
           await comments.assertResolvable(db, principal, def.slug, id, threadIds, now());
         }
+        const expectedRevision = docs.parseExpectedRevision(args.expectedRevision);
         const doc = await withFieldHint(def, () =>
-          docs.updateDocument(db, principal, def.slug, id, data, now(), {
-            expectedRevision: docs.parseExpectedRevision(args.expectedRevision),
-          }),
+          edits
+            ? updateDocumentWithEdits(db, principal, def.slug, id, { data, edits }, now(), { expectedRevision })
+            : docs.updateDocument(db, principal, def.slug, id, data ?? {}, now(), { expectedRevision }),
         );
         if (threadIds.length) {
           await comments.resolveThreads(db, principal, def.slug, id, threadIds, now());

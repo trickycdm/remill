@@ -184,6 +184,138 @@ describe('REST API — integration through the Hono app', () => {
     expect(after.json.data.data.body).toBe('first');
   });
 
+  it('D70: POST /edits changes a passage; stale, unmatched, forbidden and malformed requests are refused', async () => {
+    const json = { 'Content-Type': 'application/json' };
+    const created = await req('/api/c/posts', {
+      method: 'POST',
+      headers: { ...auth(editorToken), ...json },
+      body: JSON.stringify({ title: 'Edits REST', body: 'One fish. Two fish. Red fish.' }),
+    });
+    const id = created.json.data.id;
+    await req(`/api/c/posts/${id}/publish`, {
+      method: 'POST',
+      headers: { ...auth(editorToken), ...json },
+      body: JSON.stringify({ publish: true }),
+    });
+    const post = (token: string, body: unknown, extra: Record<string, string> = {}) =>
+      req(`/api/c/posts/${id}/edits`, {
+        method: 'POST',
+        headers: { ...auth(token), ...json, ...extra },
+        body: JSON.stringify(body),
+      });
+    const edit = { field: 'body', find: 'Two fish.', replace: 'Blue fish.' };
+
+    const ok = await post(editorToken, { edits: [edit] }, { 'If-Match': '"2"' });
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('ETag')).toBe('"3"');
+    expect(ok.json.data.data).toMatchObject({ title: 'Edits REST', body: 'One fish. Blue fish. Red fish.' });
+
+    const stale = await post(editorToken, { edits: [edit] }, { 'If-Match': '"1"' });
+    expect(stale.status).toBe(409);
+    expect(stale.json.code).toBe('STALE_REVISION');
+
+    const miss = await post(editorToken, { edits: [{ field: 'body', find: 'Purple', replace: 'x' }] });
+    expect(miss.status).toBe(422);
+    expect(JSON.stringify(miss.json)).toMatch(/not found/);
+    const many = await post(editorToken, { edits: [{ field: 'body', find: 'fish', replace: 'cat' }] });
+    expect(many.status).toBe(422);
+    expect(JSON.stringify(many.json)).toMatch(/matches 3 places/);
+
+    // The reader can read the published post but may not update it.
+    const denied = await post(readerToken, { edits: [{ field: 'body', find: 'Red', replace: 'Green' }] });
+    expect(denied.status).toBe(403);
+
+    // An edit that WOULD succeed on the current text, sent with an extra key.
+    const fresh = { field: 'body', find: 'Red fish.', replace: 'Green fish.' };
+    const extra = await post(editorToken, { edits: [fresh], title: 'sneaky' });
+    expect(extra.status).toBe(422);
+    expect(extra.json.code).toBe('VALIDATION');
+    expect(JSON.stringify(extra.json)).toMatch(/Send only `edits`/);
+    expect(extra.json.details[0].path).toBe('title');
+    const unchanged = await req(`/api/c/posts/${id}`, { headers: auth(editorToken) });
+    expect(unchanged.json.data.revision).toBe(3);
+    expect(unchanged.json.data.data.body).toBe('One fish. Blue fish. Red fish.');
+    const noEdits = await post(editorToken, { edits: [] });
+    expect(noEdits.status).toBe(422);
+
+    const after = await req(`/api/c/posts/${id}`, { headers: auth(editorToken) });
+    expect(after.json.data.revision).toBe(3);
+    expect(after.json.data.data.title).toBe('Edits REST');
+  });
+
+  describe('D70: POST /edits gates', () => {
+    const json = { 'Content-Type': 'application/json' };
+    const edit = { field: 'body', find: 'Two fish.', replace: 'Blue fish.' };
+    let id: string;
+
+    const post = (token: string | null, body: unknown, extra: Record<string, string> = {}, raw?: string) =>
+      req(`/api/c/posts/${id}/edits`, {
+        method: 'POST',
+        headers: { ...(token ? auth(token) : {}), ...json, ...extra },
+        body: raw ?? JSON.stringify(body),
+      });
+    const current = async () => (await req(`/api/c/posts/${id}`, { headers: auth(editorToken) })).json.data;
+
+    beforeEach(async () => {
+      const created = await req('/api/c/posts', {
+        method: 'POST',
+        headers: { ...auth(editorToken), ...json },
+        body: JSON.stringify({ title: 'Gates', body: 'One fish. Two fish. Red fish.' }),
+      });
+      id = created.json.data.id;
+    });
+
+    it('refuses a token scoped to another collection, as PATCH does', async () => {
+      const pid = await access.createAgent(db, admin, 'scoped-bot', NOW);
+      await access.assignRole(db, admin, pid, 'editor', '*', NOW);
+      const scoped = (
+        await access.issueToken(
+          db,
+          admin,
+          { principalId: pid, name: 't', scope: [{ collection: 'other', action: 'update' }] },
+          NOW,
+        )
+      ).token;
+      const patch = await req(`/api/c/posts/${id}`, {
+        method: 'PATCH',
+        headers: { ...auth(scoped), ...json },
+        body: JSON.stringify({ body: 'x' }),
+      });
+      const edits = await post(scoped, { edits: [edit] });
+      expect(patch.status).toBe(403);
+      expect(edits.status).toBe(patch.status);
+      expect((await current()).revision).toBe(1);
+    });
+
+    it('treats a malformed If-Match as 422 and saves nothing', async () => {
+      const r = await post(editorToken, { edits: [edit] }, { 'If-Match': '"abc"' });
+      expect(r.status).toBe(422);
+      expect((await current()).revision).toBe(1);
+    });
+
+    it('treats If-Match: * as no condition and saves', async () => {
+      const r = await post(editorToken, { edits: [edit] }, { 'If-Match': '*' });
+      expect(r.status).toBe(200);
+      expect(r.headers.get('ETag')).toBe('"2"');
+      expect((await current()).data.body).toBe('One fish. Blue fish. Red fish.');
+    });
+
+    it('treats a missing token as anonymous (403, like PATCH) and a bogus one as 401, before any body check', async () => {
+      const patch = await req(`/api/c/posts/${id}`, {
+        method: 'PATCH',
+        headers: json,
+        body: JSON.stringify({ body: 'x' }),
+      });
+      expect(patch.status).toBe(403);
+      expect((await post(null, { edits: [edit] })).status).toBe(patch.status);
+      // A bad token is refused at authentication, whatever the body holds.
+      expect((await post('rmk_bogus', { edits: [edit] })).status).toBe(401);
+      expect((await post('rmk_bogus', { edits: [] })).status).toBe(401);
+      expect((await post('rmk_bogus', null, {}, '{not json')).status).toBe(401);
+      expect((await current()).revision).toBe(1);
+    });
+  });
+
   it('D55: comment threads over REST — create, list, reply, resolve, review render; readers denied', async () => {
     await collectionsService.createCollection(
       db,
