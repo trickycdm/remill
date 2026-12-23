@@ -730,7 +730,7 @@ export async function buildToolsForPrincipal(
           type: 'integer',
           description: 'The revision your edit is based on (from get_document).',
         },
-        data: { type: 'object', description: 'changed field values, keyed by field key' },
+        data: { type: 'object', description: 'changed field values, keyed by field key; null clears an optional field' },
         edits: {
           type: 'array',
           minItems: 1,

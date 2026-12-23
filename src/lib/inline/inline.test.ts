@@ -124,6 +124,18 @@ describe('prepareInlineDocument', () => {
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
   });
 
+  it('drops an end tag that would close the shell around the page, and no other', () => {
+    const page = '<div class="a"><p>One</p></div></div><p>Two</p></main></DIV\n><h2>Three</h3></h2><div>Four</div>';
+    const { html } = prepareInlineDocument(page);
+    expect(html).toBe('<div class="a"><p>One</p></div><p>Two</p><h2>Three</h3></h2><div>Four</div>');
+    // Edit mode drops them too, and the offsets still point into the source.
+    const edit = prepareInlineDocument(page, { mode: 'edit' }).html;
+    expect(edit.match(/<\/div>/g)).toHaveLength(2);
+    for (const [, start, end, text] of edit.matchAll(/data-rm-src="(\d+):(\d+)"[^>]*>([^<]*)</g)) {
+      expect(page.slice(Number(start), Number(end))).toBe(text);
+    }
+  });
+
   it('scopes every <style>', () => {
     const { html } = prepareInlineDocument(doc);
     expect(html).toContain('@scope (.rm-page)');

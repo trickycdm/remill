@@ -61,6 +61,9 @@ export interface InlineDocument {
 }
 
 const DOCUMENT_TAGS = new Set(['html', 'head', 'body']);
+/** The shell elements a page is rendered inside (`InlinePage`, `ViewerShell`),
+ *  besides the document's own. */
+const SHELL_TAGS: ReadonlySet<string> = new Set(['div', 'main']);
 const DROPPED_VOID = new Set(['meta', 'base']);
 
 interface Edit {
@@ -108,6 +111,12 @@ export function prepareInlineDocument(
   const drop = (from: number, to: number) => edits.push({ from, to, text: '' });
 
   parsePage(source, (parser, at) => ({
+    // A `</div>` or `</main>` that closes nothing in the page would close the
+    // wrapper the page is rendered in, or the shell's `<main>` around it:
+    // everything after it would lose the page's styles and `data-ignore`.
+    onstrayendtag(name, from, to) {
+      if (SHELL_TAGS.has(name)) drop(from, to);
+    },
     onprocessinginstruction(name) {
       if (name.toLowerCase() === '!doctype') drop(at.tagStart(), parser.endIndex + 1);
     },

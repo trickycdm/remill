@@ -4,6 +4,7 @@ import { getDb, type Database } from '@/db/client';
 import { makePrincipal } from '@/test/access';
 import * as collectionsService from '@/services/collections';
 import * as docs from '@/services/documents';
+import { searchSite } from '@/services/search';
 import { anonymousPrincipal, type Principal } from '@/access';
 import { PAGES_COLLECTION } from '@/config/constants';
 import { AppError, ForbiddenError, InputValidationError } from '@/lib/errors';
@@ -49,6 +50,21 @@ describe('the seeded pages collection (D62)', () => {
     await expect(
       collectionsService.deleteCollection(db, admin, PAGES_COLLECTION, NOW),
     ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it('is searched like any content, while settings and media stay out', async () => {
+    const page = await docs.createDocument(
+      db,
+      admin,
+      PAGES_COLLECTION,
+      { title: 'Report', html: '<!doctype html><h1>Quokka census</h1>' },
+      NOW,
+    );
+    await docs.createDocument(db, admin, 'settings', { siteName: 'Quokka site' }, NOW);
+    const found = await searchSite(db, admin, { q: 'quokka' }, NOW);
+    expect(found.hits.map((h) => h.id)).toEqual([page.id]);
+    // Private by default, so an anonymous search still finds nothing.
+    expect((await searchSite(db, anon, { q: 'quokka' }, NOW)).hits).toEqual([]);
   });
 
   it('an editor-role agent publishes a page with no schema rights — and it is born private', async () => {

@@ -89,3 +89,10 @@ export function excerptFrom(text: string, max = 160): string {
   const lastSpace = cut.lastIndexOf(' ');
   return `${cut.slice(0, lastSpace > max / 2 ? lastSpace : max)}…`;
 }
+
+/** Where the admin opens a document: a page document in its viewer, anything
+ *  else in the edit form (a page's form is raw HTML, one step further on). */
+export function adminDocumentHref(def: Pick<CollectionDefinition, 'slug' | 'renderMode'>, id: string): string {
+  const viewer = def.renderMode === 'frame' || def.renderMode === 'inline';
+  return `/admin/c/${def.slug}/${id}${viewer ? '/view' : ''}`;
+}

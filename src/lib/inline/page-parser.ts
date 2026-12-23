@@ -42,8 +42,11 @@ const PAGE_PARSER_OPTIONS = {
   decodeEntities: true,
 } as const;
 
-/** htmlparser2's handlers, plus one for an end tag that closed nothing. */
-export type PageHandler = Partial<Handler> & { readonly onstrayendtag?: () => void };
+/** htmlparser2's handlers, plus one for an end tag that closed nothing: its
+ *  name, and where it runs from its `<` to just past its `>`. */
+export type PageHandler = Partial<Handler> & {
+  readonly onstrayendtag?: (name: string, from: number, to: number) => void;
+};
 
 /** Parse an inline page's source. `handlers` receives the parser (for
  *  `endIndex` of an open tag, which is reliable) and the corrected positions. */
@@ -78,7 +81,8 @@ export function parsePage(source: string, handlers: (parser: Parser, at: TagPosi
     } finally {
       inEndTag = false;
     }
-    if (!closedSomething) onstrayendtag?.();
+    // `start` is where the tag's name begins, straight after its `</`.
+    if (!closedSomething) onstrayendtag?.(source.slice(start, nameEnd).toLowerCase(), start - 2, lastEnd);
   };
   const { onstrayendtag, onclosetag, ...rest } = handlers(parser, at);
   Object.assign(handler, rest, {

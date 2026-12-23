@@ -23,7 +23,7 @@ import { resolveField, isMultiValued, referencesOf } from '@/fields/registry';
 import * as dq from '@/db/queries/documents';
 import { getMediaByIds } from '@/db/queries/media';
 import { trashDocument as trashDocumentRow } from '@/db/queries/trash';
-import { TRASH_MAX_REVISIONS } from '@/config/retention';
+import { TRASH_MAX_REVISIONS, TRASH_MAX_ROW_BYTES } from '@/config/retention';
 import { getCollection, listCollections as listCollectionDefs } from '@/db/queries/collections';
 import { getGrantedDocumentIds } from '@/db/queries/grants';
 import { getPrincipal } from '@/db/queries/principals';
@@ -704,6 +704,9 @@ export interface ListParams {
   readonly filters?: Record<string, string | Readonly<Partial<Record<dq.FilterOp, string>>>>;
   /** Sort by field key + direction (REST `?sort=field` / `?sort=-field`). */
   readonly sort?: { field: string; dir: 'asc' | 'desc' };
+  /** Newest edit first: the admin list, whose date column is "Updated". Pages
+   *  by number only; the cursor follows creation order. */
+  readonly byUpdated?: boolean;
 }
 
 /** Cap on `in` filter set size (D28) — bounds the compiled IN (...) list. */
@@ -836,7 +839,7 @@ export async function listDocuments(
   // Keyset cursor pagination on (createdAt, id) — the performant default path
   // (COR-7). Falls back to page/offset for backward-compatible page-based callers
   // and whenever a custom sort is active.
-  const cursor = !sort && params.cursor ? decodeCursor(params.cursor) : undefined;
+  const cursor = !sort && !params.byUpdated && params.cursor ? decodeCursor(params.cursor) : undefined;
   const { rows, total } = await dq.listDocuments(
     db,
     collectionSlug,
@@ -848,13 +851,14 @@ export async function listDocuments(
       accessFilter: await compileReadFilter(db, principal, collectionSlug, now, resolved),
       filters,
       sort,
+      byUpdated: params.byUpdated,
     },
     grant,
   );
 
   // A full page under the default sort implies there may be more → emit a cursor.
   const nextCursor =
-    !sort && rows.length === pageSize ? encodeCursor(rows[rows.length - 1]) : undefined;
+    !sort && !params.byUpdated && rows.length === pageSize ? encodeCursor(rows[rows.length - 1]) : undefined;
   const expanded = await expandRelations(db, principal, def, rows, now);
   const withMedia = await expandMedia(db, principal, def, expanded, now);
   return { rows: withMedia, total, page, pageSize, nextCursor };
@@ -1167,6 +1171,42 @@ export type UpdateInput =
   | Record<string, unknown>
   | ((existing: DocumentRecord, def: CollectionDefinition) => Record<string, unknown>);
 
+/** A change to where a document stands: published, back to draft, or due to
+ *  publish at a time (null cancels a pending one). */
+export type LifecycleChange = 'publish' | 'unpublish' | { readonly publishAt: string | null };
+
+export interface UpdateOptions {
+  readonly expectedRevision?: number;
+  /** Publish, unpublish or schedule in the SAME write as the field values
+   *  (D72), so what goes live is what was on screen. Also needs `publish`. */
+  readonly lifecycle?: LifecycleChange;
+}
+
+/** The lifecycle columns after `change`. Throws when it cannot apply: the
+ *  collection has no lifecycle, the time is not a time, or the document is
+ *  already published. A time in the past is allowed: the next drain publishes it. */
+function lifecycleAfter(
+  def: CollectionDefinition,
+  existing: DocumentRecord,
+  change: LifecycleChange,
+  now: string,
+): Pick<DocumentRecord, 'status' | 'publishedAt' | 'publishAt'> {
+  if (!hasLifecycle(def)) throw new BadRequestError(`'${def.slug}' has no publish lifecycle.`);
+  // Publishing consumes any pending schedule (D32); unpublishing can't leave
+  // one behind (a published doc never holds a schedule).
+  if (change === 'publish') return { status: 'published', publishedAt: existing.publishedAt ?? now, publishAt: null };
+  if (change === 'unpublish') return { status: 'draft', publishedAt: null, publishAt: null };
+  if (change.publishAt !== null) {
+    if (Number.isNaN(Date.parse(change.publishAt))) {
+      throw new InputValidationError([{ path: 'publishAt', message: 'A valid ISO-8601 datetime is required.' }]);
+    }
+    if (existing.status === 'published') {
+      throw new BadRequestError('Already published — unpublish first to schedule.');
+    }
+  }
+  return { status: existing.status, publishedAt: existing.publishedAt, publishAt: change.publishAt };
+}
+
 export async function updateDocument(
   db: Database,
   principal: Principal,
@@ -1174,7 +1214,7 @@ export async function updateDocument(
   id: string,
   input: UpdateInput,
   now: string,
-  opts: { readonly expectedRevision?: number } = {},
+  opts: UpdateOptions = {},
 ): Promise<DocumentRecord> {
   const def = await loadCollection(db, collectionSlug);
   const readGrant = await authorize(
@@ -1213,11 +1253,30 @@ export async function updateDocument(
   // would reject the stale key and the doc could never be saved again (COR-5).
   // Per DATABASE_STANDARDS, such stale values simply drop on this next save.
   const changes = typeof input === 'function' ? input(existing, def) : input;
-  const merged = { ...declaredOnly(def, existing.data), ...whitelistOnly(def, changes) };
+  const merged = { ...declaredOnly(def, existing.data), ...clearNulls(def, whitelistOnly(def, changes)) };
   const validated = whitelistAndValidate(def, merged);
   const data = await runTransforms(def, validated, principal.id, now, false);
   assertStorable(data);
   await checkUnique(db, def, data, id);
+
+  // An ordinary edit never touches the lifecycle (or a pending schedule).
+  const { status, publishedAt, publishAt } = opts.lifecycle
+    ? lifecycleAfter(def, existing, opts.lifecycle, now)
+    : existing;
+  if (opts.lifecycle) {
+    await authorize(
+      db,
+      principal,
+      'publish',
+      {
+        collection: collectionSlug,
+        documentId: id,
+        status: existing.status,
+        createdBy: existing.createdBy ?? undefined,
+      },
+      now,
+    );
+  }
 
   try {
     await dq.updateDocument(
@@ -1226,16 +1285,21 @@ export async function updateDocument(
         id,
         collection: collectionSlug,
         data,
-        status: existing.status,
+        status,
         savedBy: revisionAuthor(principal),
         now,
-        publishedAt: existing.publishedAt,
-        publishAt: existing.publishAt, // an ordinary edit never touches the schedule
+        publishedAt,
+        publishAt,
         revision: existing.revision + 1,
         index: buildIndex(def, data),
         search: buildSearchText(def, data),
         event: {
-          type: 'document.updated',
+          type:
+            opts.lifecycle === 'publish'
+              ? 'document.published'
+              : opts.lifecycle === 'unpublish'
+                ? 'document.unpublished'
+                : 'document.updated',
           collection: collectionSlug,
           resource: id,
           principalId: principal.id,
@@ -1257,14 +1321,15 @@ export async function updateDocument(
   }
   // Construct the written record from known values (existing immutables + new data)
   // instead of a re-fetch round-trip (TD-9).
-  return {
-    ...existing,
-    data,
-    status: existing.status,
-    updatedAt: now,
-    publishedAt: existing.publishedAt,
-    revision: existing.revision + 1,
-  };
+  return { ...existing, data, status, publishedAt, publishAt, updatedAt: now, revision: existing.revision + 1 };
+}
+
+/** `null` on an update means "clear this field": the stored form of an empty
+ *  field is an absent one, and most field types reject null. A `json` field
+ *  keeps it, because null is a value there. */
+function clearNulls(def: CollectionDefinition, input: Record<string, unknown>): Record<string, unknown> {
+  const json = new Set(def.fields.filter((f) => f.type === 'json').map((f) => f.key));
+  return Object.fromEntries(Object.entries(input).map(([k, v]) => [k, v === null && !json.has(k) ? undefined : v]));
 }
 
 /** Reject undeclared keys but don't validate values (used before merge). */
@@ -1314,9 +1379,7 @@ export async function setPublished(
   if (!existing) throw new NotFoundError('Document');
 
   const def = await loadCollection(db, collectionSlug);
-  if (!hasLifecycle(def)) {
-    throw new BadRequestError(`'${collectionSlug}' has no publish lifecycle.`);
-  }
+  const { status, publishedAt, publishAt } = lifecycleAfter(def, existing, publish ? 'publish' : 'unpublish', now);
   const grant = await authorize(
     db,
     principal,
@@ -1324,8 +1387,6 @@ export async function setPublished(
     { collection: collectionSlug, documentId: id, status: existing.status },
     now,
   );
-  const status = publish ? 'published' : 'draft';
-  const publishedAt = publish ? (existing.publishedAt ?? now) : null;
   try {
     await dq.updateDocument(
       db,
@@ -1337,9 +1398,7 @@ export async function setPublished(
         savedBy: revisionAuthor(principal),
         now,
         publishedAt,
-        // Publishing consumes any pending schedule (D32); unpublishing can't
-        // leave one behind (a published doc never holds a schedule).
-        publishAt: null,
+        publishAt,
         revision: existing.revision + 1,
         index: buildIndex(def, existing.data),
         search: buildSearchText(def, existing.data),
@@ -1362,7 +1421,7 @@ export async function setPublished(
     status,
     updatedAt: now,
     publishedAt,
-    publishAt: null,
+    publishAt,
     revision: existing.revision + 1,
   };
 }
@@ -1393,20 +1452,7 @@ export async function scheduleDocument(
   if (!existing) throw new NotFoundError('Document');
 
   const def = await loadCollection(db, collectionSlug);
-  if (!hasLifecycle(def)) {
-    throw new BadRequestError(`'${collectionSlug}' has no publish lifecycle.`);
-  }
-  if (publishAt !== null) {
-    if (Number.isNaN(Date.parse(publishAt))) {
-      throw new InputValidationError([
-        { path: 'publishAt', message: 'A valid ISO-8601 datetime is required.' },
-      ]);
-    }
-    if (existing.status === 'published') {
-      throw new BadRequestError('Already published — unpublish first to schedule.');
-    }
-  }
-  // A publish_at in the past is allowed: the next drain publishes it (documented).
+  lifecycleAfter(def, existing, { publishAt }, now); // refuses what cannot be scheduled
   const grant = await authorize(
     db,
     principal,
@@ -1544,9 +1590,14 @@ export async function deleteDocument(
     { collection: collectionSlug, documentId: id },
     now,
   );
-  const revisions = (await dq.listRevisions(db, id, readGrant))
-    .slice(0, TRASH_MAX_REVISIONS)
-    .map((r) => ({ revision: r.revision, data: r.data, savedBy: r.savedBy, savedAt: r.savedAt }));
+  // The snapshot is ONE row: the document plus as much history as still fits.
+  const documentBytes = new TextEncoder().encode(JSON.stringify(existing.data)).length;
+  const revisions = await dq.listRevisionsWithin(
+    db,
+    id,
+    { max: TRASH_MAX_REVISIONS, maxBytes: TRASH_MAX_ROW_BYTES - documentBytes },
+    readGrant,
+  );
   await trashDocumentRow(
     db,
     {
@@ -1626,7 +1677,13 @@ export async function bulkDocuments(
   return { ok, failed: errors.length, errors };
 }
 
-/** Restore a prior revision as a new save (append-only history is preserved). */
+/**
+ * Restore a prior revision as a new save (append-only history is preserved).
+ * The document becomes what that revision held: a field it did not have is
+ * cleared, not left at today's value, and a field the collection no longer
+ * declares is dropped. The one exception is a required field added since, which
+ * keeps its current value, because without one the restore could never save.
+ */
 export async function restoreRevision(
   db: Database,
   principal: Principal,
@@ -1645,7 +1702,11 @@ export async function restoreRevision(
   );
   const target = await dq.getRevision(db, id, revision, readGrant);
   if (!target) throw new NotFoundError(`Revision ${revision}`);
-  return updateDocument(db, principal, collectionSlug, id, target.data, now, opts);
+  const restored: UpdateInput = (existing, def) =>
+    Object.fromEntries(
+      def.fields.map((f) => [f.key, target.data[f.key] ?? (f.required ? existing.data[f.key] : undefined)]),
+    );
+  return updateDocument(db, principal, collectionSlug, id, restored, now, opts);
 }
 
 /**

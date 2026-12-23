@@ -9,7 +9,7 @@
  * document, its index, and its history never drift apart (DATABASE_STANDARDS.md).
  */
 
-import { and, or, eq, sql, desc, count, inArray, getTableColumns, type SQL } from 'drizzle-orm';
+import { and, or, eq, gte, sql, desc, count, inArray, getTableColumns, type SQL } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import type { Database } from '@/db/client';
 import { documents, documentIndex, documentRevisions } from '@/db/schema';
@@ -233,6 +233,9 @@ export interface ListOptions {
   readonly filters?: readonly ListFilter[];
   /** Sort by an indexed field (via document_index), else by createdAt desc. */
   readonly sort?: ListSort;
+  /** Newest edit first instead of newest created. Page-number callers only:
+   *  the keyset cursor is on createdAt. */
+  readonly byUpdated?: boolean;
 }
 
 /** Escape LIKE wildcards in a user-supplied substring (used with ESCAPE '\'). */
@@ -295,14 +298,16 @@ export async function listDocuments(
     ...(opts.filters ?? []).map((f) => indexFilter(collection, f)),
   );
   // Keyset only applies to the default order; a custom sort falls back to offset.
-  const useCursor = !!opts.cursor && !opts.sort;
+  const useCursor = !!opts.cursor && !opts.sort && !opts.byUpdated;
   const rowsWhere = useCursor ? and(baseWhere, cursorPredicate(opts.cursor!)) : baseWhere;
 
   // Sort by an indexed field via a correlated subquery (right column per kind),
   // else newest-first.
   const orderBy = opts.sort
     ? sql`(SELECT ${opts.sort.kind === 'num' ? documentIndex.valueNum : documentIndex.valueText} FROM ${documentIndex} WHERE ${documentIndex.documentId} = ${documents.id} AND ${documentIndex.fieldKey} = ${opts.sort.fieldKey}) ${opts.sort.dir === 'asc' ? sql`ASC` : sql`DESC`}`
-    : sql`${documents.createdAt} DESC, ${documents.id} DESC`;
+    : opts.byUpdated
+      ? sql`${documents.updatedAt} DESC, ${documents.id} DESC`
+      : sql`${documents.createdAt} DESC, ${documents.id} DESC`;
 
   let q = db.select(docColumns).from(documents).where(rowsWhere).orderBy(orderBy).limit(opts.limit).$dynamic();
   if (!useCursor && opts.offset) q = q.offset(opts.offset);
@@ -700,6 +705,48 @@ export async function listRevisions(
     .orderBy(desc(documentRevisions.revision));
   return rows.map((r) => ({
     id: r.id,
+    revision: r.revision,
+    data: JSON.parse(r.dataJson || '{}') as Record<string, unknown>,
+    savedBy: r.savedBy,
+    savedAt: r.savedAt,
+  }));
+}
+
+/** The newest revisions, with data, that fit in `maxBytes` together (and at most
+ *  `max` of them), newest first. Sizes are read first, so a long history of a
+ *  large page is never loaded whole. Witness required. */
+export async function listRevisionsWithin(
+  db: Database,
+  documentId: string,
+  limit: { readonly max: number; readonly maxBytes: number },
+  _grant: Grant,
+): Promise<{ revision: number; data: Record<string, unknown>; savedBy: string | null; savedAt: string }[]> {
+  const sizes = await db
+    .select({
+      revision: documentRevisions.revision,
+      bytes: sql<number>`length(CAST(${documentRevisions.dataJson} AS BLOB))`,
+    })
+    .from(documentRevisions)
+    .where(eq(documentRevisions.documentId, documentId))
+    .orderBy(desc(documentRevisions.revision))
+    .limit(limit.max);
+  // Each entry is wrapped in {"revision":…,"savedBy":…,"savedAt":…}.
+  const WRAPPER_BYTES = 200;
+  let left = limit.maxBytes;
+  const fits = sizes.findIndex((r) => (left -= r.bytes + WRAPPER_BYTES) < 0);
+  const kept = fits === -1 ? sizes : sizes.slice(0, fits);
+  if (!kept.length) return [];
+  const rows = await db
+    .select()
+    .from(documentRevisions)
+    .where(
+      and(
+        eq(documentRevisions.documentId, documentId),
+        gte(documentRevisions.revision, kept[kept.length - 1].revision),
+      ),
+    )
+    .orderBy(desc(documentRevisions.revision));
+  return rows.map((r) => ({
     revision: r.revision,
     data: JSON.parse(r.dataJson || '{}') as Record<string, unknown>,
     savedBy: r.savedBy,

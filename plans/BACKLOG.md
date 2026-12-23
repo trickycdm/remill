@@ -55,13 +55,6 @@ ideas stay here until promoted. Brainstormed 2026-07-17.
   `public, immutable` with no auth check (MEDIA_STANDARDS.md), so an image embedded in a
   password-locked (D51) or private (D50) document is still reachable by anyone who has its
   (unguessable) media id. Gating media by the documents that reference it is a separate project.
-- **Builder form drops `template` + `bind` on save** — `parseCollectionForm`
-  (`src/components/admin/collection-builder.tsx`) rebuilds the whole definition from the
-  posted fields and never reads `template`/`bind`, so `updateCollectionRow` overwrites
-  those columns with null. Editing e.g. the `articles` collection in the admin builder
-  silently strips its reading template. Fix: carry template/bind through the form (hidden
-  inputs or a picker) or merge onto the stored def instead of replacing. Surfaced during
-  D46; the private-collection work touched the same wholesale-rebuild pattern.
 - **MCP: `create_collection` still carries the 13 KB collection-definition schema (D66
   follow-up).** D66 took it off `update_collection`; a schema manager's `tools/list` is now
   ~32 KB, of which that schema is ~14 KB (everyone without `manage_schema` is at ~16 KB or

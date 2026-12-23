@@ -696,6 +696,90 @@ describe('documents service — the save pipeline', () => {
     expect(revs).toHaveLength(3); // create, update, restore — history is append-only
   });
 
+  it('restore brings back exactly what the revision held, not a merge', async () => {
+    const created = await docs.createDocument(db, admin, 'posts', { title: 'V1' }, NOW);
+    await docs.updateDocument(db, admin, 'posts', created.id, { title: 'V2', body: 'Added later', views: 5 }, NOW);
+    const restored = await docs.restoreRevision(db, admin, 'posts', created.id, 1, NOW);
+    expect(restored.data.title).toBe('V1');
+    expect(restored.data.body).toBeUndefined();
+    expect(restored.data.views).toBeUndefined();
+  });
+
+  it('restore copes with fields added to or removed from the collection since', async () => {
+    const created = await docs.createDocument(db, admin, 'posts', { title: 'V1', views: 3 }, NOW);
+    const fields = [
+      ...POSTS.fields.filter((f) => f.key !== 'views'),
+      { key: 'summary', type: 'text', required: true },
+    ];
+    await collectionsService.updateCollection(db, admin, 'posts', { ...POSTS, fields }, NOW);
+    await docs.updateDocument(db, admin, 'posts', created.id, { title: 'V2', summary: 'Needed now' }, NOW);
+    const restored = await docs.restoreRevision(db, admin, 'posts', created.id, 1, NOW);
+    expect(restored.data).toMatchObject({ title: 'V1', summary: 'Needed now' });
+    expect(restored.data).not.toHaveProperty('views');
+  });
+
+  it('an update clears a field sent as undefined or null, and refuses to clear a required one', async () => {
+    const created = await docs.createDocument(
+      db,
+      admin,
+      'posts',
+      { title: 'Full', body: 'Text', tags: 'a, b', views: 7 },
+      NOW,
+    );
+    await docs.updateDocument(db, admin, 'posts', created.id, { body: undefined, views: null }, NOW);
+    const stored = await docs.getDocument(db, admin, 'posts', created.id, NOW);
+    expect(stored.data).not.toHaveProperty('body');
+    expect(stored.data).not.toHaveProperty('views');
+    expect(stored.data.tags).toEqual(['a', 'b']); // not sent, not touched
+    expect((await indexRows(db, created.id)).map((r) => r.fieldKey)).not.toContain('views');
+    await expect(docs.updateDocument(db, admin, 'posts', created.id, { title: null }, NOW)).rejects.toBeInstanceOf(
+      InputValidationError,
+    );
+  });
+
+  it('a save can publish, unpublish or schedule in the same revision (D72)', async () => {
+    const created = await docs.createDocument(db, admin, 'posts', { title: 'Draft' }, NOW);
+    const live = await docs.updateDocument(db, admin, 'posts', created.id, { title: 'Final' }, NOW, {
+      lifecycle: 'publish',
+    });
+    expect(live).toMatchObject({ status: 'published', publishedAt: NOW, revision: 2, data: { title: 'Final' } });
+    await expect(
+      docs.updateDocument(db, admin, 'posts', created.id, {}, NOW, { lifecycle: { publishAt: '2026-08-01T09:00:00Z' } }),
+    ).rejects.toBeInstanceOf(BadRequestError); // already published
+
+    const back = await docs.updateDocument(db, admin, 'posts', created.id, {}, NOW, { lifecycle: 'unpublish' });
+    expect(back).toMatchObject({ status: 'draft', publishedAt: null, revision: 3 });
+    const due = await docs.updateDocument(db, admin, 'posts', created.id, { title: 'Later' }, NOW, {
+      lifecycle: { publishAt: '2026-08-01T09:00:00Z' },
+    });
+    expect(due).toMatchObject({ status: 'draft', publishAt: '2026-08-01T09:00:00Z', data: { title: 'Later' } });
+    // An ordinary save leaves the schedule alone.
+    expect((await docs.updateDocument(db, admin, 'posts', created.id, { views: 1 }, NOW)).publishAt).toBe(
+      '2026-08-01T09:00:00Z',
+    );
+  });
+
+  it('a save that asks to publish without the permission saves nothing (D72)', async () => {
+    const author = await makePrincipal(db, NOW, { id: 'prn_author', role: 'author' });
+    const mine = await docs.createDocument(db, author, 'posts', { title: 'Mine' }, NOW);
+    await expect(
+      docs.updateDocument(db, author, 'posts', mine.id, { title: 'Changed' }, NOW, { lifecycle: 'publish' }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    const stored = await docs.getDocument(db, author, 'posts', mine.id, NOW);
+    expect(stored).toMatchObject({ status: 'draft', revision: 1, data: { title: 'Mine' } });
+  });
+
+  it('lists by last edit when asked, by creation otherwise', async () => {
+    const day = (n: number) => `2026-07-0${n}T12:00:00Z`;
+    const old = await docs.createDocument(db, admin, 'posts', { title: 'Old' }, day(1));
+    const recent = await docs.createDocument(db, admin, 'posts', { title: 'Recent' }, day(2));
+    await docs.updateDocument(db, admin, 'posts', old.id, { views: 1 }, day(3));
+    const ids = async (params: docs.ListParams) =>
+      (await docs.listDocuments(db, admin, 'posts', params, day(4))).rows.map((r) => r.id);
+    expect(await ids({ byUpdated: true })).toEqual([old.id, recent.id]);
+    expect(await ids({})).toEqual([recent.id, old.id]);
+  });
+
   it('denies a principal with no role (default deny)', async () => {
     await expect(
       docs.createDocument(db, nobody, 'posts', { title: 'nope' }, NOW),

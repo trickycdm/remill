@@ -11,6 +11,28 @@
 import type { Context } from 'hono';
 import { AppError, InputValidationError, StaleRevisionError } from '@/lib/errors';
 
+/** Sent by the generated edit form. It marks a request whose page holds unsaved
+ *  text, so a signed-out answer stays on that page instead of leaving it. */
+export const SAVE_FORM_HEADER = 'X-Remill-Save';
+
+/** The session ended while the author was writing: say so beside Save and keep
+ *  the page, because leaving it would lose the text. Signing in elsewhere
+ *  renews the same session cookie, so Save then works from here. */
+export function renderSignedOut(c: Context): Response | Promise<Response> {
+  return c.html(
+    <div id="form-result" role="alert" class="rounded-md bg-danger-soft px-4 py-3 text-sm text-danger">
+      <p class="font-medium">Not saved: you are signed out.</p>
+      <p class="mt-1">
+        Your text is still here.{' '}
+        <a href="/admin/login" target="_blank" rel="noopener" class="font-medium underline">
+          Sign in in a new tab
+        </a>
+        , then come back and save.
+      </p>
+    </div>,
+  );
+}
+
 export interface SaveErrorOptions {
   /** Where to send the author when their copy is stale (D54): reload the
    *  current version, or compare it against theirs in the revision viewer. */

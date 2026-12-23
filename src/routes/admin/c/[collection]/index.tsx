@@ -29,7 +29,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
     db,
     principal,
     slug,
-    { page, pageSize: settings.defaultPageSize },
+    { page, pageSize: settings.defaultPageSize, byUpdated: true },
     nowIso(),
   );
   const pages = Math.max(1, Math.ceil(total / pageSize));

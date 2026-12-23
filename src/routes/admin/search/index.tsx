@@ -12,6 +12,8 @@ import { getDb } from '@/db/client';
 import { requirePrincipal } from '@/lib/principal';
 import { nowIso } from '@/lib/now';
 import { searchSite, type SearchHit } from '@/services/search';
+import { listCollections } from '@/services/collections';
+import { adminDocumentHref } from '@/lib/def-helpers';
 import { snippetToHtml } from '@/lib/fts';
 import { AdminShell } from '@/components/layouts/admin-shell';
 import { PageHeader, Card, CardContent, Badge, EmptyState, Button } from '@/components/ui';
@@ -46,6 +48,11 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
       )
     : { hits: [], hasMore: false, limit: PAGE_SIZE, offset: 0 };
   const groups = groupByCollection(result.hits);
+  const defs = new Map((await listCollections(db)).map((d) => [d.slug, d]));
+  const hrefOf = (h: SearchHit) => {
+    const def = defs.get(h.collection);
+    return def ? adminDocumentHref(def, h.id) : `/admin/c/${h.collection}/${h.id}`;
+  };
   const pageHref = (p: number) => `/admin/search?q=${encodeURIComponent(q)}&page=${p}`;
 
   return c.render(
@@ -78,7 +85,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
                   <li class="py-3 first:pt-0 last:pb-0">
                     <div class="flex items-center gap-2">
                       <a
-                        href={`/admin/c/${h.collection}/${h.id}`}
+                        href={hrefOf(h)}
                         class="font-medium text-accent-text hover:underline"
                       >
                         {h.title ?? h.id}

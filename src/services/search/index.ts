@@ -26,6 +26,7 @@ import type { Grant } from '@/access/grant';
 import { toFtsQuery } from '@/lib/fts';
 import { buildSearchText } from '@/services/documents';
 import { NotFoundError } from '@/lib/errors';
+import { PAGES_COLLECTION } from '@/config/constants';
 
 export type { SearchHit } from '@/db/queries/search';
 
@@ -37,7 +38,7 @@ const REBUILD_PAGE = 200;
 export interface SearchParams {
   readonly q: string;
   /** Restrict to one collection (the MCP `search_documents` tool); default: all
-   *  readable, non-protected collections. */
+   *  readable content collections, the built-in `pages` included. */
   readonly collection?: string;
   readonly limit?: number;
   readonly offset?: number;
@@ -73,11 +74,12 @@ export async function searchSite(
   if (!match) return { hits: [], hasMore: false, limit, offset };
 
   const defs = await listCollectionDefs(db);
-  // Protected system collections (e.g. the settings singleton) are config, not
-  // content — they never surface in search results.
+  // The system collections hold configuration and media metadata, not content,
+  // so they never surface here. `pages` is protected from deletion like them
+  // (D62), but it is where standalone pages are written: it is searched.
   const candidates = params.collection
     ? defs.filter((d) => d.slug === params.collection)
-    : defs.filter((d) => !d.protected);
+    : defs.filter((d) => !d.protected || d.slug === PAGES_COLLECTION);
   if (params.collection && !candidates.length) {
     throw new NotFoundError(`Collection '${params.collection}'`);
   }

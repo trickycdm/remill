@@ -18,6 +18,7 @@ import { resolveBaseUrl } from '@/lib/base-url';
 import { nowIso } from '@/lib/now';
 import { runScheduled } from '@/jobs';
 import { authorizationServerMetadata, protectedResourceMetadata } from '@/services/oauth';
+import { SAVE_FORM_HEADER, renderSignedOut } from '@/lib/save-error';
 import { loadRoutes } from './router';
 
 // Named export: tests drive the Hono instance directly via `app.request(...)`
@@ -83,6 +84,7 @@ app.onError((err, c) => {
     if (err.status === 401) {
       const target = `/admin/login?redirect=${encodeURIComponent(c.req.path)}`;
       if (isMachine) return c.json({ error: err.friendlyMessage, code: err.code }, 401);
+      if (isDatastar && c.req.header(SAVE_FORM_HEADER)) return renderSignedOut(c);
       return isDatastar ? dsRedirect(c, target) : c.redirect(target);
     }
 
