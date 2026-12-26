@@ -1,6 +1,6 @@
 # A writing page for documents, and a smaller HTML page system
 
-**Status: RE-PLANNED — 2026-12-23** · step 0 (stop losing work, D72) shipped in v1.23.0 · PR 1 (steps 1–4) in progress since 2026-12-26
+**Status: RE-PLANNED — 2026-12-23** · step 0 (stop losing work, D72) shipped in v1.23.0 · PR 1 (steps 1–4) built 2026-12-26, not yet merged · steps 5–12 not started
 
 ## Bottom line
 
