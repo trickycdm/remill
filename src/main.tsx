@@ -5,6 +5,7 @@ import { securityHeaders } from '@/middleware/security-headers';
 import type { Env } from '@/types';
 import { RootLayout } from '@/layouts';
 import { sessionSetup } from '@/middleware/session';
+import { bodyCap, ANONYMOUS_POST_PATHS } from '@/middleware/body-cap';
 import { AppError, ForbiddenError } from '@/lib/errors';
 import { dsRedirect, dsError } from '@/lib/datastar-response';
 import { getDb } from '@/db/client';
@@ -60,6 +61,12 @@ app.use('/oauth/register', machineOAuthCors);
 app.use('/oauth/token', machineOAuthCors);
 app.use('/oauth/revoke', machineOAuthCors);
 app.use('/oauth/device-authorization', machineOAuthCors);
+
+// Before anything reads a body sent by someone who is not signed in (SEC-4).
+for (const path of ANONYMOUS_POST_PATHS) {
+  app.use(path, bodyCap());
+  app.use(`${path}/*`, bodyCap());
+}
 
 app.use('*', sessionSetup()); // must run before any auth-reading route
 app.use('*', RootLayout);

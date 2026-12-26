@@ -2,7 +2,7 @@ import { createFactory } from 'hono/factory';
 import type { Env } from '@/types';
 import { getDb } from '@/db/client';
 import { resolvePrincipal } from '@/lib/api-auth';
-import { assertBodyWithinLimit, MAX_MCP_BODY_BYTES } from '@/lib/api';
+import { assertBodyWithinLimit, textBody, MAX_MCP_BODY_BYTES } from '@/lib/api';
 import { handleMcp } from '@/mcp/handler';
 import type { McpToolContext } from '@/mcp/tools';
 import { consumeRateLimit, clientKey, UPLOAD_RATE_LIMIT } from '@/middleware/rate-limit';
@@ -48,9 +48,11 @@ export const onRequestPost = factory.createHandlers(async (c) => {
     throw err;
   }
 
+  // Outside the try: a 413 must not be reported as malformed JSON-RPC.
+  const text = await textBody(c, MAX_MCP_BODY_BYTES);
   let body: unknown;
   try {
-    body = await c.req.json();
+    body = JSON.parse(text);
   } catch {
     throw new BadRequestError('MCP request body must be JSON-RPC.');
   }

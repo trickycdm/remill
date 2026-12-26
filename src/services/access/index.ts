@@ -220,9 +220,11 @@ export async function grantItem(
   );
 }
 
+/** Revoke a grant on ONE document. A grant on any other document is NotFound,
+ *  like one that does not exist: `manage_access` was only checked on this one. */
 export async function revokeItem(db: Database, principal: Principal, grantId: string, collection: string, documentId: string, now: string): Promise<void> {
   await authorize(db, principal, 'manage_access', { collection, documentId }, now);
-  await grantQ.revokeItemGrant(db, grantId);
+  if (!(await grantQ.revokeItemGrant(db, documentId, grantId))) throw new NotFoundError('Grant');
 }
 
 /**
@@ -437,7 +439,7 @@ export async function revokeShareLink(
   const grants = await grantQ.listGrantsForDocument(db, documentId);
   const grant = grants.find((g) => g.id === grantId);
   if (!grant || grant.subjectKind !== 'link') throw new NotFoundError('Share link');
-  await grantQ.revokeItemGrant(db, grantId);
+  await grantQ.revokeItemGrant(db, documentId, grantId);
 }
 
 /** Escape a string for literal use inside a RegExp. */

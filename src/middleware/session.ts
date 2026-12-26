@@ -34,6 +34,9 @@ export function sessionSetup() {
       },
     });
 
-    return middleware(c, next);
+    await middleware(c, next);
+    // The session is written to every response. One that any cache may keep and
+    // hand to someone else (media, `Cache-Control: public`) must not carry it.
+    if (/\bpublic\b/.test(c.res.headers.get('Cache-Control') ?? '')) c.res.headers.delete('Set-Cookie');
   });
 }

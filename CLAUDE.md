@@ -182,6 +182,9 @@ rendered public pages + share links.)
 > routes, `PageViewer` composes the viewer for all three (`resolvePageView` for a signed-in person),
 > and a collection still stored as `frame` shows a notice and none of its html until someone names
 > another mode (an update that leaves the mode out is refused).
+> **D74 built 2026-12-26**: every request body is capped on the bytes received — `textBody` for
+> handlers that read text, `bodyCap` (`src/middleware/body-cap.ts`) in front of the public forms and
+> `/api/media`; revoking a grant is tied to its document; `/s/…` is never cached.
 > The plan's Deferred/Tier-4 list records
 > what was consciously not built. Each steering doc carries its own STATUS header; the worklogs
 > have the step-by-step record.
@@ -384,6 +387,6 @@ When a rule here conflicts with existing code, flag it — the doc is usually ri
 
 Background context in `docs/`, read on demand: `docs/PROJECT_BRIEF.md` (the whole-system overview —
 scope, the six surfaces, the Blogmill lineage, current state & direction), `docs/TECH_DECISIONS.md`
-(the D1–D73 decision log), and `docs/DEPLOYMENT.md` (Actions-based runbook). The completed foundation plan lives in `plans/2026-07-04-cms-foundation/`;
+(the D1–D74 decision log), and `docs/DEPLOYMENT.md` (Actions-based runbook). The completed foundation plan lives in `plans/2026-07-04-cms-foundation/`;
 Tracks A–C roadmap in `plans/2026-07-05-platform_knowledge_publishing_roadmap/`; the tiered completion
 roadmap in `plans/2026-07-07-platform_completion_tiered_roadmap/`.

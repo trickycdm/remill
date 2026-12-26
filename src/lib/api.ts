@@ -37,6 +37,11 @@ export const MAX_IMPORT_BODY_BYTES = 10 * 1024 * 1024;
  *  form's escaping overhead never trips this first. */
 export const MAX_PAGE_BODY_BYTES = 2 * 1024 * 1024;
 
+/** The one "too large" answer (413), whichever cap was passed. */
+export function bodyTooLarge(max: number): AppError {
+  return new AppError(`Request body exceeds the ${max}-byte limit`, 413, 'PAYLOAD_TOO_LARGE', 'Request body is too large.');
+}
+
 /** Read a request body as text, enforcing `max` on the ACTUAL bytes —
  *  `assertBodyWithinLimit` alone only trusts the declared Content-Length, so it
  *  is just the early rejection here. Stops reading at the cap, so an oversized
@@ -54,7 +59,7 @@ export async function textBody(c: Context, max: number): Promise<string> {
     read += value.byteLength;
     if (read > max) {
       await reader.cancel();
-      throw new AppError(`Request body exceeds the ${max}-byte limit`, 413, 'PAYLOAD_TOO_LARGE', 'Request body is too large.');
+      throw bodyTooLarge(max);
     }
     text += decoder.decode(value, { stream: true });
   }
@@ -72,12 +77,7 @@ export async function apiPrincipal(c: Context<{ Bindings: Env }>, now: string): 
 export function assertBodyWithinLimit(c: Context, max = MAX_JSON_BODY_BYTES): void {
   const declared = Number(c.req.header('content-length') ?? '0');
   if (Number.isFinite(declared) && declared > max) {
-    throw new AppError(
-      `Request body ${declared} bytes exceeds the ${max}-byte limit`,
-      413,
-      'PAYLOAD_TOO_LARGE',
-      'Request body is too large.',
-    );
+    throw bodyTooLarge(max);
   }
 }
 

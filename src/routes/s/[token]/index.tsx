@@ -112,6 +112,9 @@ export const onRequestGet = factory.createHandlers(async (c) => {
   // Every /s/ response is noindex, protected or not — capability URLs are
   // never meant to be crawled or listed (2f).
   c.header('X-Robots-Tag', 'noindex');
+  // Nor cached, in any form: a link can be revoked, and what it opens may be a
+  // draft. Set before any response arm can return.
+  c.header('Cache-Control', 'private, no-store');
 
   const notFound = () => {
     if (wantsJson) return c.json({ error: 'Not found', code: 'NOT_FOUND' }, 404);
@@ -127,10 +130,6 @@ export const onRequestGet = factory.createHandlers(async (c) => {
   const resolved = await openShareLink(db, token, getCookie(c, UNLOCK_COOKIE), c.env.SESSION_SECRET, now);
   if (!resolved) return notFound();
 
-  // A password-protected link is NEVER cacheable — locked or open, JSON or
-  // HTML or raw — so this is set before any response arm can return.
-  if (resolved.grant.hasPassword) c.header('Cache-Control', 'private, no-store');
-
   if (resolved.state === 'locked') {
     if (wantsJson) return c.json({ error: 'Password required', code: 'LOCKED' }, 401);
     return renderLocked(c, settings, token);
@@ -145,7 +144,6 @@ export const onRequestGet = factory.createHandlers(async (c) => {
     if (page?.kind === 'raw') return c.html(page.html);
     // A removed display mode: the notice, and no review panel.
     if (page?.kind === 'retired') {
-      c.header('Cache-Control', 'private, no-store');
       const title = titleOf(def, doc);
       return c.render(
         <PublicShell settings={settings}>
@@ -159,7 +157,6 @@ export const onRequestGet = factory.createHandlers(async (c) => {
     // advertises nothing but its title.
     if (page) {
       usePagePolicy(c);
-      c.header('Cache-Control', 'private, no-store');
       const title = titleOf(def, doc);
       const panel = isReviewLink(grant) ? await reviewerPanel(await reviewerRequest(c)) : null;
       return c.render(
@@ -222,10 +219,8 @@ export const onRequestGet = factory.createHandlers(async (c) => {
     ) : (
       <DocumentView def={def} doc={doc} backlinks={backlinks} surface="public" settings={settings} />
     );
-    // A review link (D55) adds the review panel + island. Never cacheable:
-    // the panel is per-reviewer.
+    // A review link (D55) adds the review panel + island.
     if (isReviewLink(grant)) {
-      c.header('Cache-Control', 'private, no-store');
       const panel = await reviewerPanel(await reviewerRequest(c));
       return c.render(
         <PublicShell settings={settings} reviewInvite>

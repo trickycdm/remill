@@ -4,6 +4,8 @@ import { app } from '@/main';
 import { createTestD1 } from '@/test/d1';
 import { getDb, type Database } from '@/db/client';
 import * as media from '@/services/media';
+import * as access from '@/services/access';
+import { ANONYMOUS_POST_PATHS } from '@/middleware/body-cap';
 import { assertBodyWithinLimit } from '@/lib/api';
 import { AppError } from '@/lib/errors';
 import { LOGIN_RATE_LIMIT } from '@/middleware/rate-limit';
@@ -153,5 +155,92 @@ describe('security middleware — headers, rate limiting, body cap', () => {
 
     const small = { req: { header: () => '10' } } as unknown as Context;
     expect(() => assertBodyWithinLimit(small)).not.toThrow();
+  });
+
+  /** POST a body that declares no length and never ends by itself; reports how
+   *  much of it the server took. */
+  async function flood(path: string, stopAt: number, headers: Record<string, string> = {}) {
+    const chunk = new Uint8Array(256 * 1024).fill(120);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += chunk.byteLength;
+        // A guard, so a reader that never stops fails instead of hanging.
+        if (sent > stopAt) controller.close();
+        else controller.enqueue(chunk);
+      },
+    });
+    const init: RequestInit & { duplex: 'half' } = {
+      method: 'POST',
+      body,
+      duplex: 'half',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
+    };
+    const res = await app.fetch(new Request(`http://test${path}`, init), env as never);
+    return { res, sent };
+  }
+
+  it.each([
+    '/admin/login',
+    '/admin/login/passkey/verify',
+    '/auth/join/x',
+    '/auth/set-password/x',
+    '/oauth/register',
+    '/oauth/token',
+    '/oauth/revoke',
+    '/oauth/device-authorization',
+    '/oauth/device',
+    '/oauth/authorize',
+    '/s/x',
+    '/s/x/review/comments',
+    '/s/x/review/identify',
+  ])('SEC-4: %s stops reading an endless body at 1 MiB, signed out', async (path) => {
+    const { res, sent } = await flood(path, 6 * 1024 * 1024);
+    expect(res.status).toBe(413);
+    expect(sent).toBeLessThan(2 * 1024 * 1024);
+  });
+
+  it('SEC-4: OAuth endpoints refuse it in the protocol error shape', async () => {
+    const { res } = await flood('/oauth/register', 6 * 1024 * 1024);
+    expect(await res.json()).toMatchObject({ error: 'invalid_request' });
+  });
+
+  it('SEC-4: every route that takes a body from a signed-out caller is behind a cap', () => {
+    // A new public form lands outside the covered prefixes only by a decision.
+    const open = app.routes
+      .filter((r) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(r.method))
+      .map((r) => r.path)
+      .filter((path) => !/^\/(admin|api|mcp)(\/|$)/.test(path));
+    expect(open.length).toBeGreaterThan(0);
+    for (const path of open) {
+      expect(ANONYMOUS_POST_PATHS.some((prefix) => path === prefix || path.startsWith(`${prefix}/`)), path).toBe(true);
+    }
+  });
+
+  it('SEC-4: import, media upload and /mcp count the bytes too', async () => {
+    const imported = await flood('/api/c/posts/import', 40 * 1024 * 1024, { 'Content-Type': 'application/x-ndjson' });
+    expect(imported.res.status).toBe(413);
+    expect(imported.sent).toBeLessThan(12 * 1024 * 1024);
+
+    const upload = await flood('/api/media', 60 * 1024 * 1024, { 'Content-Type': 'multipart/form-data; boundary=x' });
+    expect(upload.res.status).toBe(413);
+    expect(upload.sent).toBeLessThan(27 * 1024 * 1024);
+
+    const { token } = await access.issueToken(db, ADMIN, { principalId: ADMIN.id, name: 't' }, NOW);
+    const mcp = await flood('/mcp', 40 * 1024 * 1024, { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` });
+    expect(mcp.res.status).toBe(413);
+    expect(mcp.sent).toBeLessThan(10 * 1024 * 1024);
+  });
+
+  it('a publicly cacheable response carries no session cookie; an ordinary one does', async () => {
+    const rec = await media.uploadMedia(db, bucket, ADMIN, { filename: 'a.png', bytes: pngBytes(), alt: 'A' }, NOW);
+    const page = await app.request('/admin/login', {}, env);
+    const cookie = page.headers.get('set-cookie');
+    expect(cookie).toContain('session=');
+
+    const image = await app.request(`/media/${rec.id}`, { headers: { Cookie: cookie!.split(';')[0] } }, env);
+    expect(image.status).toBe(200);
+    expect(image.headers.get('cache-control')).toContain('public');
+    expect(image.headers.get('set-cookie')).toBeNull();
   });
 });

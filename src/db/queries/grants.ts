@@ -286,8 +286,15 @@ export async function setGrantReviewMode(db: Database, grantId: string, mode: Re
   await db.update(itemGrants).set({ reviewMode: mode }).where(eq(itemGrants.id, grantId));
 }
 
-export async function revokeItemGrant(db: Database, id: string): Promise<void> {
-  await db.delete(itemGrants).where(eq(itemGrants.id, id));
+/** Delete one grant ON one document. The document id is part of the match, so a
+ *  permission checked on one document can never remove another's grant. Returns
+ *  whether there was one. */
+export async function revokeItemGrant(db: Database, documentId: string, id: string): Promise<boolean> {
+  const gone = await db
+    .delete(itemGrants)
+    .where(and(eq(itemGrants.id, id), eq(itemGrants.documentId, documentId)))
+    .returning({ id: itemGrants.id });
+  return gone.length > 0;
 }
 
 /** Revoke every grant held by one subject — e.g. all of a deleted team's grants
