@@ -245,14 +245,17 @@ onto the record — any field an attacker named got written. remill's fix, from 
 - **A removed display mode shows a notice, never its html (D73).** A collection may still be stored
   as `renderMode: 'frame'` (the sandboxed mode, removed). Every other way of rendering runs that
   html on remill's origin, the ordinary shell included, so `pageOf` (`src/lib/page.ts`) answers
-  `retired` for it on the public, share-link and admin surfaces, and writes refuse the value: a
-  person has to choose another mode. **Never let it fall through to another renderer**, and never
-  default it to `shell` in a form or an import.
+  `retired` for it on the public, share-link and admin surfaces. `updateCollection` refuses to save
+  such a collection until a mode is named — sending `frame` back and leaving `renderMode` out are
+  refused alike, because an absent mode means `shell`. **Never let it fall through to another
+  renderer, and never pick a mode for it.**
 - **Review comments (D55) are plain text on every surface** — stored raw, rendered through JSX
   escaping (`whitespace-pre-wrap` for line breaks), never markdown or HTML: review links make them
   the one anonymous write surface, so they get no markup path at all.
 - Outside those two field types, **the only sanctioned `dangerouslySetInnerHTML`** is `jsonForScript` (`src/lib/json-for-script.ts`)
-  for `data-signals` / bootstrap payloads — it escapes for safe inline embedding. Never
+  for `data-signals` / bootstrap payloads — it escapes for safe inline embedding — or a CONSTANT
+  string with no interpolated data that must run before first paint (`THEME_INIT_SNIPPET`,
+  `CANVAS_SNIPPET`). Never
   hand-concatenate user-controlled values into a `<script>` or a `data-on:*` expression.
 
 ## 8. Response headers & abuse controls
@@ -313,9 +316,11 @@ onto the record — any field an attacker named got written. remill's fix, from 
   There is intentionally **no in-app site-wide/global tier** (D40): a `kv.put` per request exhausts
   the Cloudflare free-tier KV write budget, so volumetric abuse is left to Cloudflare's edge DDoS +
   zone WAF, and only the abuse-prone endpoints above hold their own limiters.
-- **Per-surface body caps (SEC-4/D34)**: reject oversized bodies BEFORE parsing via
-  `assertBodyWithinLimit`. REST JSON = 1 MiB (`MAX_JSON_BODY_BYTES`); `/mcp` = 8 MiB
-  (`MAX_MCP_BODY_BYTES` — base64 upload payloads); multipart uploads = 25 MiB at the service.
+- **Per-surface body caps (SEC-4/D34)**: reject oversized bodies BEFORE parsing. REST JSON = 1 MiB
+  (`MAX_JSON_BODY_BYTES`) and `/api/pages` = 2 MiB, both through `textBody`, which counts the bytes
+  as they arrive and stops at the cap; `/mcp` = 8 MiB (`MAX_MCP_BODY_BYTES` — base64 upload
+  payloads) and import = 10 MiB, still on the declared length only (`assertBodyWithinLimit`; in
+  `plans/BACKLOG.md`); multipart uploads = 25 MiB at the service. New surfaces use `textBody`.
   A new surface picks the smallest cap that fits its payloads — never silently inherit a larger one.
 
 ## 9. AI / agent safety

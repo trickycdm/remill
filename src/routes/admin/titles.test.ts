@@ -78,6 +78,8 @@ describe('admin page titles', () => {
    *  downloads, fragments). */
   async function titleOf(url: string, headers: Record<string, string>): Promise<string | null> {
     const res = await app.request(url, { headers }, env);
+    // A broken page is not "no page": it would drop out of the walk unseen.
+    if (res.status >= 500) throw new Error(`titles.test: ${url} answered ${res.status}`);
     if (res.status !== 200 || !res.headers.get('content-type')?.startsWith('text/html')) return null;
     return /<title>([^<]*)<\/title>/.exec(await res.text())?.[1] ?? null;
   }

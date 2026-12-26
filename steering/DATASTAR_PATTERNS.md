@@ -317,6 +317,7 @@ component:
 > anywhere new, confirm the file matches a glob (and extend the globs, not the rule, if it doesn't).
 
 The **only** sanctioned `dangerouslySetInnerHTML` for JS is `jsonForScript` (`src/lib/json-for-script.ts`),
-used for `data-signals` payloads — it escapes for safe inline embedding. Never hand-concatenate
+used for `data-signals` payloads — it escapes for safe inline embedding — plus constant strings with
+no interpolated data that must run before first paint (`THEME_INIT_SNIPPET`, `CANVAS_SNIPPET`). Never hand-concatenate
 user-controlled values into a `<script>` or a `data-on:*` expression (use a `jsLiteral` helper when
 interpolating a name into a `confirm('…')` expression). See SECURITY_STANDARDS.md §7.

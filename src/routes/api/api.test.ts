@@ -192,6 +192,20 @@ describe('REST API — integration through the Hono app', () => {
     });
     expect(published.json.data.status).toBe('published');
 
+    // Only a boolean decides: a string "false" is refused, not read as "publish".
+    await req(`/api/c/posts/${id}/publish`, {
+      method: 'POST',
+      headers: { ...auth(editorToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ publish: false }),
+    });
+    const vague = await req(`/api/c/posts/${id}/publish`, {
+      method: 'POST',
+      headers: { ...auth(editorToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ publish: 'false' }),
+    });
+    expect(vague.status).toBe(422);
+    expect((await req(`/api/c/posts/${id}`, { headers: auth(editorToken) })).json.data.status).toBe('draft');
+
     const del = await req(`/api/c/posts/${id}`, { method: 'DELETE', headers: auth(editorToken) });
     expect(del.status).toBe(200);
   });

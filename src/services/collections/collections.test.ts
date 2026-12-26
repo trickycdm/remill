@@ -124,6 +124,20 @@ describe('collections service — definition validation', () => {
     await expect(svc.updateCollection(db, admin, 'reports', { ...page, renderMode: 'frame' }, NOW)).rejects.toMatchObject(removed);
   });
 
+  it("an update of a stored 'frame' collection has to name a mode; leaving it out never means shell", async () => {
+    const page = bad({ slug: 'reports', fields: [{ key: 'body', type: 'html' }] });
+    await svc.createCollection(db, admin, page, NOW);
+    await db.run(sql`UPDATE collections SET render_mode = 'frame' WHERE slug = 'reports'`);
+
+    await expect(svc.updateCollection(db, admin, 'reports', page, NOW)).rejects.toMatchObject({
+      details: [{ path: 'renderMode', message: expect.stringContaining("run the page's scripts on this site") }],
+    });
+    expect((await svc.getCollection(db, 'reports'))?.renderMode).toBe('frame');
+
+    await svc.updateCollection(db, admin, 'reports', { ...page, renderMode: 'shell' }, NOW);
+    expect((await svc.getCollection(db, 'reports'))?.renderMode).toBe('shell');
+  });
+
   it("a collection already stored as 'frame' loads, lists and can be moved to inline", async () => {
     const page = bad({ slug: 'reports', fields: [{ key: 'body', type: 'html' }] });
     await svc.createCollection(db, admin, page, NOW);

@@ -39,8 +39,9 @@ export function hasAnnotatableFields(def: CollectionDefinition): boolean {
 }
 
 /** Tags skipped in the `document` profile, on top of SKIPPED_TAGS. The page is
- *  a whole document: its `<title>` is head text, not prose, and the browser
- *  never sees it (`prepareInlineDocument` drops it). */
+ *  a whole document: its `<title>` is head text, not prose, and
+ *  `prepareInlineDocument` drops it before the browser sees it. (It keeps an SVG
+ *  `<title>`, which this skips too: a known mismatch, in plans/BACKLOG.md.) */
 const DOCUMENT_SKIPPED_TAGS: ReadonlySet<string> = new Set([...SKIPPED_TAGS, 'title']);
 
 /**

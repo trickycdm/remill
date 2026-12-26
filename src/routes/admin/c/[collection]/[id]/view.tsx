@@ -44,41 +44,6 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
 
   const page = pageOf(def, doc.data);
 
-  // A removed display mode: the notice, with the ways out — the collection's
-  // settings, the edit form, and the stored html as a file (an attachment never
-  // renders).
-  if (page?.kind === 'retired') {
-    const title = titleOf(def, doc);
-    const key = pageFieldOf(def);
-    const stored = key ? doc.data[key] : undefined;
-    return c.render(
-      <AdminShell user={user} current="content">
-        <PageHeader
-          breadcrumb={[
-            { label: 'Content', href: '/admin/c' },
-            { label: def.name, href: `/admin/c/${slug}` },
-            { label: 'View' },
-          ]}
-          title={`View ${def.name}`}
-          actions={
-            <div class="flex items-center gap-2">
-              {typeof stored === 'string' && stored.trim() ? (
-                <Button href={`/admin/c/${slug}/${id}/download`} variant="ghost" size="sm">
-                  Download
-                </Button>
-              ) : null}
-              <Button href={`/admin/c/${slug}/${id}`} variant="secondary" size="sm">
-                Edit
-              </Button>
-            </div>
-          }
-        />
-        <RetiredPage title={title} settingsHref={`/admin/collections/${slug}`} as="h2" />
-      </AdminShell>,
-      { title: adminTitle(title) },
-    );
-  }
-
   // Inline mode (D63): the viewer shell, its bar carrying what this principal
   // may do — share, look through versions, download, edit. The page renders in
   // place, scripts and all, on the admin origin (the trusted single author,
@@ -173,12 +138,17 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
     );
   }
 
-  const backlinks = await getBacklinks(db, principal, slug, id, now);
-
+  const title = titleOf(def, doc);
+  // A removed display mode: the notice instead of the document, with the ways
+  // out — the collection's settings, the edit form, and the stored html as a
+  // file (an attachment never renders).
+  const retired = page?.kind === 'retired';
+  const pageField = pageFieldOf(def);
+  const downloadable = retired && pageField !== undefined && Boolean(doc.data[pageField]);
   // The styled reading page, when the collection has one (`readingPageOf`:
   // D50-aware URL, `?preview=1` — D49, session principal — for anything an
   // anonymous reader can't open).
-  const readingPage = readingPageOf(def, doc);
+  const readingPage = retired ? undefined : readingPageOf(def, doc);
 
   return c.render(
     <AdminShell user={user} current="content">
@@ -191,6 +161,11 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         title={`View ${def.name}`}
         actions={
           <div class="flex items-center gap-2">
+            {downloadable ? (
+              <Button href={`/admin/c/${slug}/${id}/download`} variant="ghost" size="sm">
+                Download
+              </Button>
+            ) : null}
             {readingPage ? (
               <Button href={readingPage.href} variant="ghost" size="sm">
                 {readingPage.live ? 'Public page ↗' : 'Preview ↗'}
@@ -202,10 +177,19 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
           </div>
         }
       />
-      <div class="max-w-2xl">
-        <DocumentView def={def} doc={doc} backlinks={backlinks} surface="admin" />
-      </div>
+      {retired ? (
+        <RetiredPage title={title} settingsHref={`/admin/collections/${slug}`} as="h2" />
+      ) : (
+        <div class="max-w-2xl">
+          <DocumentView
+            def={def}
+            doc={doc}
+            backlinks={await getBacklinks(db, principal, slug, id, now)}
+            surface="admin"
+          />
+        </div>
+      )}
     </AdminShell>,
-    { title: adminTitle(titleOf(def, doc)) },
+    { title: adminTitle(title) },
   );
 });

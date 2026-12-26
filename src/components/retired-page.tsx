@@ -23,7 +23,10 @@ export function RetiredPage({
       <CardContent class="flex flex-col gap-4 pt-6">
         <As class="font-display text-display-sm text-ink">{title}</As>
         <p class="text-sm text-ink-muted">
-          This collection used a display mode that has been removed. Choose another in its settings.
+          This collection used a display mode that has been removed.
+          {settingsHref
+            ? " Choose another in its settings. Every mode left runs the page's scripts on this site."
+            : ''}
         </p>
         {settingsHref ? (
           <div>

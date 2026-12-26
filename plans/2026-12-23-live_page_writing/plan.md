@@ -275,7 +275,8 @@ PR 3) and `CLAUDE.md`, and runs the full end-to-end suite with the owner's appro
 - 2026-12-26: Questions 1 and 3 decided by the owner. Three small corrections while building:
   `download.tsx` stays off `pageOf`; `PageViewer` may own its `<Script>` tags; an optional JSON body
   that is malformed or too large is refused instead of read as empty (it made `publish` act on its
-  default).
+  default). After review: a stored `frame` collection cannot be updated until a mode is named, and
+  the notice tells only someone signed in to the admin to choose one.
 - 2026-12-23: Step 0 split out and shipped first (D72), ahead of the editing work.
 - 2026-12-23: **Re-planned.** ~~Type directly into designed HTML pages, with one engine over an HTML
   adapter and a markdown adapter, and an operations endpoint for split, merge, move and insert~~ →

@@ -6,7 +6,7 @@
  * Excluded from the server tsconfig — runs in the browser.
  */
 
-import { CONTEXT_CHARS } from '../lib/anchor/text';
+import { CONTEXT_CHARS, SKIPPED_TAGS } from '../lib/anchor/text';
 
 export interface TextMap {
   readonly text: string;
@@ -29,15 +29,15 @@ export type Thread = { readonly id: string; readonly field: string } & (
 const WS = /\s/;
 
 /** The canonical text of one region — the server's rules (text.ts): text nodes
- *  in order, `skipped` tags excluded, whitespace runs folded, leading space
+ *  in order, `SKIPPED_TAGS` excluded, whitespace runs folded, leading space
  *  dropped, trailing space trimmed. */
-export function buildMap(region: Element, skipped: ReadonlySet<string>): TextMap {
+export function buildMap(region: Element): TextMap {
   let text = '';
   const pos: [Text, number][] = [];
   const walker = document.createTreeWalker(region, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       for (let el = node.parentElement; el && el !== region; el = el.parentElement) {
-        if (skipped.has(el.localName)) return NodeFilter.FILTER_REJECT;
+        if (SKIPPED_TAGS.has(el.localName)) return NodeFilter.FILTER_REJECT;
       }
       return NodeFilter.FILTER_ACCEPT;
     },
@@ -129,7 +129,6 @@ export function startElementOf(range: Range): Element | null {
 export function quoteOf(
   region: Element,
   range: Range,
-  skipped: ReadonlySet<string>,
 ): {
   quote: string;
   prefix: string;
@@ -137,7 +136,7 @@ export function quoteOf(
   start: number;
   blockId: string | undefined;
 } | null {
-  const map = buildMap(region, skipped);
+  const map = buildMap(region);
   const at = offsetsOf(map, range);
   if (!at) return null;
   const [s, e] = at;

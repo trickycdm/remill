@@ -156,6 +156,16 @@ test.describe.serial('Inline viewer — sharing and versions', () => {
     });
     expect(seen).toMatchObject({ gapUnderBar: 0, short: 0, left: 0, right: 0 });
     expect(seen.layer).toContain('rgb(20, 30, 60)');
+
+    // A gradient moves to the window too, and is not drawn a second time on the
+    // page's own box. (Set from here, as a page's theme switch would.)
+    await page.locator('.rm-page').evaluate((el: HTMLElement) => {
+      el.style.background = 'linear-gradient(rgb(1, 2, 3), rgb(4, 5, 6))';
+    });
+    const image = (selector: string) =>
+      page.locator(selector).evaluate((el) => getComputedStyle(el).backgroundImage);
+    await expect.poll(() => image('#main-content')).toContain('rgb(1, 2, 3)');
+    expect(await image('.rm-page')).toBe('none');
   });
 
   test('the owner shares from the viewer; an anonymous reader gets the page and no owner actions, until revoked', async ({

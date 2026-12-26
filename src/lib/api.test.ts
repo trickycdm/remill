@@ -37,6 +37,23 @@ describe('jsonBody', () => {
     expect(res).toMatchObject({ declared: null, status: 413, code: 'PAYLOAD_TOO_LARGE' });
   });
 
+  it('stops reading at the cap instead of taking the whole body in first', async () => {
+    const chunk = new Uint8Array(64 * 1024).fill(120);
+    let sent = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += chunk.byteLength;
+        // A guard, so a reader that never stops fails instead of hanging.
+        if (sent > MAX_JSON_BODY_BYTES * 4) controller.close();
+        else controller.enqueue(chunk);
+      },
+    });
+    const init: RequestInit & { duplex: 'half' } = { method: 'POST', body: endless, duplex: 'half' };
+    const res = await probe.request(new Request('http://test/required', init));
+    expect(res.status).toBe(413);
+    expect(sent).toBeLessThan(MAX_JSON_BODY_BYTES * 1.5);
+  });
+
   it('counts bytes, not characters', async () => {
     // Two bytes per 'é': under the cap in characters, over it in bytes.
     const text = `{"a":"${'é'.repeat(MAX_JSON_BODY_BYTES / 2)}"}`;
@@ -48,6 +65,20 @@ describe('jsonBody', () => {
     const res = await send(objectOfSize(MAX_JSON_BODY_BYTES));
     expect(res).toMatchObject({ declared: null, status: 200 });
     expect((res.body as { a: string }).a).toHaveLength(MAX_JSON_BODY_BYTES - 8);
+  });
+
+  it('reads a character split across two chunks whole', async () => {
+    const bytes = new TextEncoder().encode('{"a":"é"}');
+    const split = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, 7));
+        controller.enqueue(bytes.slice(7));
+        controller.close();
+      },
+    });
+    const init: RequestInit & { duplex: 'half' } = { method: 'POST', body: split, duplex: 'half' };
+    const res = await probe.request(new Request('http://test/required', init));
+    expect(await res.json()).toMatchObject({ body: { a: 'é' } });
   });
 
   it('refuses invalid or empty JSON', async () => {

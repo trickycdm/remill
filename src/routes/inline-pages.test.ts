@@ -117,7 +117,6 @@ describe('inline pages (D63)', () => {
     const html = await (await get(`/admin/c/reports/${docId}/view?review=1`, cookie)).text();
     expect(html).toContain('data-rm-review');
     expect(html).toContain('review.ts');
-    expect(html).not.toContain('rm-viewer-review');
   });
 
   it('renders the public page inline, uncached, under the page policy', async () => {

@@ -99,7 +99,6 @@ export const onRequestGet = factory.createHandlers(async (c) => {
         { title, noindex: true },
       );
     }
-    const backlinks = page ? [] : await getBacklinks(db, principal, collection, doc.id, now);
 
     // Per-page head (D36): full title composed HERE (the layout does no DB
     // reads); canonical is the slug-or-id public URL; og:image resolves from
@@ -170,6 +169,8 @@ export const onRequestGet = factory.createHandlers(async (c) => {
         head,
       );
     }
+
+    const backlinks = await getBacklinks(db, principal, collection, doc.id, now);
 
     // A registered template renders the reading layout; otherwise the generic
     // shell (DocumentView). `renderMode: 'raw'` already short-circuited above.

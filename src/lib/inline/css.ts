@@ -185,7 +185,7 @@ const inPage = (selectors: string) =>
  *
  *  1. The wrapper behaves like a document body: inherited values reset to
  *     their initial ones (nothing leaks in from remill's body), the browser's
- *     8px body margin, and a light canvas — the frame's white page.
+ *     8px body margin, and a light canvas, as a browser's own page has.
  *  2. Inside it, Tailwind's preflight (global, `@layer base`) is undone
  *     property by property — `revert` on exactly what preflight sets, on the
  *     selectors it sets them on — so the page gets the browser defaults it was
@@ -201,6 +201,8 @@ const inPage = (selectors: string) =>
 export const PAGE_BASE_CSS = [
   `@scope (${PAGE_SCOPE}) {`,
   ':where(:scope){all:initial;display:flow-root;margin:8px;color-scheme:light;color:CanvasText;background:Canvas}',
+  // The viewer has moved the page's image or gradient to the canvas behind it.
+  ':scope[data-rm-canvas]{background-image:none!important}',
   `${inPage('*, *::before, *::after, *::backdrop, *::file-selector-button')}{box-sizing:revert;margin:revert;padding:revert;border:revert}`,
   `${inPage('hr')}{height:revert;color:revert;border-top-width:revert}`,
   `${inPage('h1, h2, h3, h4, h5, h6')}{font-size:revert;font-weight:revert}`,

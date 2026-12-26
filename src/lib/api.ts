@@ -37,16 +37,27 @@ export const MAX_IMPORT_BODY_BYTES = 10 * 1024 * 1024;
  *  form's escaping overhead never trips this first. */
 export const MAX_PAGE_BODY_BYTES = 2 * 1024 * 1024;
 
-/** Read a request body as text, enforcing `max` on the ACTUAL byte length —
+/** Read a request body as text, enforcing `max` on the ACTUAL bytes —
  *  `assertBodyWithinLimit` alone only trusts the declared Content-Length, so it
- *  is just the early rejection here. */
+ *  is just the early rejection here. Stops reading at the cap, so an oversized
+ *  body is never held in memory. */
 export async function textBody(c: Context, max: number): Promise<string> {
   assertBodyWithinLimit(c, max);
-  const text = await c.req.text();
-  if (new TextEncoder().encode(text).length > max) {
-    throw new AppError(`Request body exceeds the ${max}-byte limit`, 413, 'PAYLOAD_TOO_LARGE', 'Request body is too large.');
+  const reader = (c.req.raw.body as ReadableStream<Uint8Array> | null)?.getReader();
+  if (!reader) return '';
+  const decoder = new TextDecoder();
+  let read = 0;
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    read += value.byteLength;
+    if (read > max) {
+      await reader.cancel();
+      throw new AppError(`Request body exceeds the ${max}-byte limit`, 413, 'PAYLOAD_TOO_LARGE', 'Request body is too large.');
+    }
+    text += decoder.decode(value, { stream: true });
   }
-  return text;
 }
 
 export async function apiPrincipal(c: Context<{ Bindings: Env }>, now: string): Promise<Principal> {

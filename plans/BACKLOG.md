@@ -89,4 +89,12 @@ ideas stay here until promoted. Brainstormed 2026-07-17.
 - **A chart's own title can blur a comment's position.** On an inline page the server leaves out the
   text of an SVG `<title>` when it works out where a comment sits (`src/lib/anchor/canonical.ts`,
   `document` profile); the browser (`src/client/review.ts`) counts it. The quote is still found by
-  its text, so only repeated or adjacent text is at risk.
+  its text, so only repeated or adjacent text is at risk. Likely fix: read the page field through `prepareInlineDocument` first, so both sides see the
+  same markup and the `document` profile goes; it moves stored offsets, so test re-anchoring.
+- **Older findings from the D73 security review (2026-12-26), none new and none urgent on a
+  one-person install.** (1) `DELETE /api/c/:collection/:id/grants` checks permission on the document
+  in the URL, then deletes by grant id alone (`revokeItemGrant`), so someone with `manage_access` on
+  one collection could remove a grant in another if they knew its id: add the document id to the
+  delete. (2) `/oauth/register` reads its body with no size cap at all, only a rate limit.
+  (3) A share link opened as JSON sends no `Cache-Control`. (4) The session cookie may be set on
+  publicly cacheable `/media` responses: check, then skip the session there.

@@ -14,7 +14,9 @@ import type { Env } from '@/types';
 
 const NOW = '2026-10-08T12:00:00Z';
 const SECRET = 'x'.repeat(32);
-const NOTICE = 'This collection used a display mode that has been removed. Choose another in its settings.';
+const NOTICE = 'This collection used a display mode that has been removed.';
+/** What only someone who can act on it is told. */
+const ADVICE = "Choose another in its settings. Every mode left runs the page's scripts on this site.";
 const PAGE = '<!doctype html><html><head><title>T</title></head><body><p>page-marker</p></body></html>';
 
 const REPORTS: CollectionDefinition = {
@@ -99,6 +101,7 @@ describe('retired display mode', () => {
 
   it('the public page shows the notice, noindex, with no settings link', async () => {
     const html = await expectNotice(await get(`/reports/${docId}`));
+    expect(html).not.toContain('Choose another');
     expect(html).toMatch(NOINDEX);
     expect(html).not.toContain('/admin/collections/');
     expect(html).not.toContain('property="og:description"');
@@ -114,6 +117,29 @@ describe('retired display mode', () => {
       expect(html).not.toContain('/admin/collections/');
       expect(html).not.toContain('data-rm-review');
     }
+  });
+
+  it('an old review link takes no comments on a page that no longer shows them', async () => {
+    await db.run(sql`UPDATE collections SET render_mode = 'inline' WHERE slug = 'reports'`);
+    const now = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
+    const review = { reviewer: 'Alice' };
+    const link = await mintApiShareLink(db, admin, { collection: 'reports', documentId: docId, expiresAt, review }, SECRET, now);
+    const comment = () =>
+      app.request(
+        `/s/${link.token}/review/comments`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Datastar-Request': 'true' },
+          body: new URLSearchParams({ body: 'Hello', target: 'document' }).toString(),
+        },
+        env,
+      );
+    expect(await (await comment()).text()).toContain('Comment added.');
+    await db.run(sql`UPDATE collections SET render_mode = 'frame' WHERE slug = 'reports'`);
+    expect(await (await comment()).text()).not.toContain('Comment added.');
+    const stored = await db.get<{ n: number }>(sql`SELECT count(*) AS n FROM comments`);
+    expect(stored?.n).toBe(1);
   });
 
   it('a new review link is refused', async () => {
@@ -152,6 +178,36 @@ describe('retired display mode', () => {
     expect((await collectionsService.getCollection(db, 'reports'))?.renderMode).toBe('frame');
   });
 
+  it('the builder saves the branded page when that is what was chosen', async () => {
+    await app.request(
+      '/admin/collections/reports',
+      {
+        method: 'POST',
+        headers: { Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ ...builderForm, render_mode: 'shell' }).toString(),
+      },
+      env,
+    );
+    expect((await collectionsService.getCollection(db, 'reports'))?.renderMode).toBe('shell');
+  });
+
+  it('a REST update that leaves the mode out is refused, and the page stays a notice', async () => {
+    const { token } = await access.issueToken(db, admin, { principalId: admin.id, name: 'cli' }, NOW);
+    const res = await app.request(
+      '/api/collections/reports',
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        // `undefined` leaves the key out of the JSON.
+        body: JSON.stringify({ ...REPORTS, name: 'Renamed', renderMode: undefined }),
+      },
+      env,
+    );
+    expect(res.status).toBe(422);
+    expect(await res.text()).toContain('has been removed. Choose');
+    await expectNotice(await get(`/reports/${docId}`));
+  });
+
   it('the builder offers no removed option to any other collection', async () => {
     await db.run(sql`UPDATE collections SET render_mode = 'inline' WHERE slug = 'reports'`);
     const page = await (await get('/admin/collections/reports', cookie)).text();
@@ -160,6 +216,7 @@ describe('retired display mode', () => {
 
   it('the admin view shows the notice with the ways out', async () => {
     const html = await expectNotice(await get(`/admin/c/reports/${docId}/view`, cookie));
+    expect(html).toContain(ADVICE.replace("'", '&#39;'));
     expect(html).toContain('href="/admin/collections/reports"');
     expect(html).toContain(`href="/admin/c/reports/${docId}"`);
     expect(html).toContain(`href="/admin/c/reports/${docId}/download"`);

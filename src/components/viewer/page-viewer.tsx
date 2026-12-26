@@ -58,16 +58,14 @@ export function PageViewer({
   return (
     <ViewerShell
       title={title}
-      inline={{
-        page: prepareInlineDocument(page.html, editing ? { mode: 'edit' } : undefined),
-        field: page.field,
-      }}
+      page={prepareInlineDocument(page.html, editing ? { mode: 'edit' } : undefined)}
+      field={page.field}
       home={home}
       visibility={visibility}
       actions={owner ? <OwnerActions {...owner} /> : undefined}
       notice={editing ? <PageEditNotice /> : notice}
       editing={owner && editing ? { revision: owner.revision, saveUrl: `${owner.formHref}/text` } : undefined}
-      review={panel ? { panel } : undefined}
+      panel={panel}
     >
       {panel ? <Script src="/src/client/review.ts" /> : null}
       {editing ? <Script src="/src/client/page-edit.ts" /> : null}

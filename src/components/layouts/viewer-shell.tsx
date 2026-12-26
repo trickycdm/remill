@@ -6,10 +6,9 @@
  * a normal window. Review lays comment cards in a margin column beside the
  * page (`body.rm-review-margin`, set by the island).
  *
- * ONE shell for the admin view, a share link and the public URL — what differs
- * per surface is only what fills the slots: the `actions` in the bar, an
- * optional `notice` strip under it, the `review` panel, and `children` for the
- * drawers those actions open.
+ * Layout only: `PageViewer` is its one caller and decides what fills the slots —
+ * the `actions` in the bar, an optional `notice` strip under it, the review
+ * `panel`, and `children` for the drawers those actions open.
  *
  * There is no security boundary here: the page is trusted and its scripts run
  * on remill's own origin, as the viewer (see `@/lib/inline/policy`).
@@ -26,24 +25,35 @@ import type { InlineDocument } from '@/lib/inline/document';
 import { InlinePage } from '@/components/inline-page';
 
 /**
- * Paints the page's background colour behind the whole document area, as a
- * browser does with a body's. The wrapper standing in for the body has a body's
- * margin and only its content's height, so on its own a dark page would sit in a
- * white border. Inline, so it runs before the first paint; again when a loaded
+ * Paints the page's background behind the whole document area, as a browser does
+ * with a body's. The wrapper standing in for the body has a body's margin and
+ * only its content's height, so on its own a dark page would sit in a white
+ * border. Inline, so it runs before the first paint; again when a loaded
  * stylesheet, the wrapper's own class or style, or the system theme may have
- * changed the colour. Drawn as a layer over the white canvas: a transparent
- * background leaves it white. Static string, no interpolated data.
+ * changed it. The colour is a layer over the white canvas (transparent leaves it
+ * white), under the page's own image or gradient — which MOVES here: drawn on
+ * the wrapper too (`data-rm-canvas`, src/lib/inline/css.ts), it would show as a
+ * box. Constant string, no interpolated data.
  */
 const CANVAS_SNIPPET = `(function () {
   var main = document.getElementById('main-content');
   var page = main && main.querySelector('.rm-page');
   if (!page) return;
   function paint() {
-    var colour = getComputedStyle(page).backgroundColor;
-    main.style.backgroundImage = 'linear-gradient(' + colour + ',' + colour + ')';
+    page.removeAttribute('data-rm-canvas');
+    var css = getComputedStyle(page);
+    var image = css.backgroundImage === 'none' ? '' : css.backgroundImage;
+    var to = main.style;
+    to.backgroundImage = (image && image + ', ') + 'linear-gradient(' + css.backgroundColor + ',' + css.backgroundColor + ')';
+    to.backgroundSize = image && css.backgroundSize + ', auto';
+    to.backgroundPosition = image && css.backgroundPosition + ', 0 0';
+    to.backgroundRepeat = image && css.backgroundRepeat + ', repeat';
+    to.backgroundAttachment = image && css.backgroundAttachment + ', scroll';
+    if (image) page.setAttribute('data-rm-canvas', '');
   }
   paint();
   addEventListener('load', paint);
+  page.addEventListener('transitionend', function (e) { if (e.target === page) paint(); });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint);
   new MutationObserver(paint).observe(page, { attributes: true, attributeFilter: ['class', 'style'] });
   new MutationObserver(paint).observe(document.head, { childList: true });
@@ -51,18 +61,20 @@ const CANVAS_SNIPPET = `(function () {
 
 export function ViewerShell({
   title,
-  inline,
+  page,
+  field,
   home,
   visibility,
   actions,
   notice,
-  review,
+  panel,
   editing,
   children,
 }: {
   title: string;
-  /** The prepared document to render in place. */
-  inline: { readonly page: InlineDocument; readonly field: string };
+  /** The prepared document to render in place, and the field it is stored in. */
+  page: InlineDocument;
+  field: string;
   /** Where the mark links: the admin for a signed-in owner, the site otherwise. */
   home: { readonly href: string; readonly label: string };
   /** Stamped beside the title when the page is not public (omit for viewers
@@ -73,7 +85,7 @@ export function ViewerShell({
   notice?: unknown;
   /** Review mode (D55): the server-rendered review panel. The caller also
    *  renders the review island's `<Script>`. */
-  review?: { readonly panel: unknown };
+  panel?: unknown;
   /** Edit mode (D69): marks `<main>` so the page-edit island can find the
    *  page's current revision, where to save a text edit, and which field the
    *  edits belong to. The caller renders the island's `<Script>` and prepares
@@ -125,11 +137,11 @@ export function ViewerShell({
         data-rm-editing={editing ? '' : undefined}
         data-rm-revision={editing?.revision}
         data-rm-edit-url={editing?.saveUrl}
-        data-rm-edit-field={editing ? inline.field : undefined}
+        data-rm-edit-field={editing ? field : undefined}
       >
-        <InlinePage page={inline.page} field={inline.field} />
+        <InlinePage page={page} field={field} />
         <script dangerouslySetInnerHTML={{ __html: CANVAS_SNIPPET }} />
-        {review?.panel}
+        {panel}
       </main>
       {children}
       {/* Surfaces `dsError` toasts from the drawers' Datastar posts. */}

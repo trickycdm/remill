@@ -27,8 +27,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
 
   return c.render(
     <AdminShell user={user} current={navKeyForCollection(slug)}>
-      {/* Editor islands (D38) — Scripts live in ROUTE files (vite-ssr-components
-          only discovers them here + layouts.tsx, never in shared components). */}
+      {/* Editor islands (D38) — loaded on the editor routes only. */}
       <Script src="/src/client/markdown-editor.ts" />
       <Script src="/src/client/media-picker.ts" />
       <Script src="/src/client/relation-picker.ts" />

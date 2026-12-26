@@ -34,7 +34,6 @@
  * and is type-checked by tsconfig.client.json.
  */
 
-import { SKIPPED_TAGS } from '../lib/anchor/text';
 import { stackCards, groupByProximity, type StackItem } from '../lib/review-layout';
 import { locateQuote } from '../lib/anchor/anchor';
 import {
@@ -103,7 +102,7 @@ function domDocument(): ReviewDocument {
         const range = sel && sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null;
         const region = range ? startElementOf(range)?.closest('[data-rm-field]') : null;
         if (!range || !region || !region.contains(range.endContainer)) return cb(null);
-        const quoted = quoteOf(region, range, SKIPPED_TAGS);
+        const quoted = quoteOf(region, range);
         if (!quoted) return;
         const rect = range.getBoundingClientRect();
         cb({
@@ -127,7 +126,7 @@ function domDocument(): ReviewDocument {
       const mapFor = (field: string) => {
         if (!maps.has(field)) {
           const region = regionOf(field);
-          if (region) maps.set(field, buildMap(region, SKIPPED_TAGS));
+          if (region) maps.set(field, buildMap(region));
         }
         return maps.get(field);
       };
@@ -462,10 +461,7 @@ function mount(panelId: string): void {
     }
     if (main) {
       // A card ending below the document must not run past the footer.
-      // (The inline viewer's rail also reaches the bottom of a short page.)
-      const floor = inline ? window.innerHeight - shellTop : 0;
-      const wanted = Math.max(lowest, floor);
-      main.style.minHeight = wanted > 0 ? `${Math.ceil(wanted)}px` : '';
+      main.style.minHeight = lowest > 0 ? `${Math.ceil(lowest)}px` : '';
     }
   }
 

@@ -32,7 +32,7 @@ export function VersionsDrawer({
   versions: readonly VersionRow[];
   /** The live revision number. */
   current: number;
-  /** The revision in the frame right now. */
+  /** The revision on screen. */
   viewing: number;
 }): JSX.Element {
   const view = `/admin/c/${slug}/${id}/view`;
