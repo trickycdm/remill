@@ -24,6 +24,7 @@ import { getCollection, listCollections } from '@/db/queries/collections';
 import { getDocumentCollection, VISIBILITIES, type Visibility } from '@/db/queries/documents';
 import { listMedia as listMediaRows } from '@/db/queries/media';
 import * as docs from '@/services/documents';
+import { getCollectionForDiscovery } from '@/services/collections';
 import { toNdjson, parseNdjson } from '@/lib/ndjson';
 import { hasLifecycle } from '@/lib/lifecycle';
 import { BadRequestError, NotFoundError, ForbiddenError, InputValidationError, AppError } from '@/lib/errors';
@@ -85,7 +86,9 @@ export async function exportCollection(
     cursor = page.nextCursor;
   } while (cursor);
   // The header, last: the gated list above has refused anyone who may not read.
-  const def = await getCollection(db, slug);
+  // The definition as discovery shows it, whole only to someone who may author it;
+  // an import reads the slug and nothing else of it.
+  const def = await getCollectionForDiscovery(db, principal, slug);
   if (!def) throw new NotFoundError('Collection');
   const header = { kind: EXPORT_KIND, version: EXPORT_VERSION, exportedAt: now, collection: def };
   return { ndjson: toNdjson([header, ...lines]), count };

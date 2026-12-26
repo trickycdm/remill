@@ -322,6 +322,7 @@ onto the record — any field an attacker named got written. remill's fix, from 
   base64 uploads, import 10 MiB). Handlers that use Hono's `parseBody`/`json`, which have no limit,
   need `bodyCap` in front: `main.tsx` puts 1 MiB on every path a signed-out caller can post to
   (`ANONYMOUS_POST_PATHS`; a test fails when a new one is outside it), and `/api/media` has 25 MiB.
+  Admin forms behind `requireAuth()` are not capped.
   A new surface picks the smallest cap that fits its payloads — never silently inherit a larger one.
 
 - **A response any cache may keep carries no session (D74).** The session middleware writes a cookie

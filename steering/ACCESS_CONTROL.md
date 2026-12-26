@@ -278,7 +278,7 @@ code. The audit log is itself readable only with `manage_access`.
   before its permission check tells anyone which slugs exist, `private` ones included (D46). Call
   `authorize()` first and load the definition after it; say anything about the collection (its
   template, its fields, whether it has a comment panel) only once the caller has passed. A missing
-  collection and a hidden one then get the same 403. `src/routes/api/private-collections.test.ts`
+  collection and a hidden one then get the same 403, a real document id included. `src/routes/api/private-collections.test.ts`
   walks every REST route that takes a slug and compares the two answers.
 - **Past revisions need `update`, never just `read` (D71).** A revision can hold a draft, or text
   an editor removed on purpose. `listRevisions`, `listRevisionMeta` and `getRevisionData` all

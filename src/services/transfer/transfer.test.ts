@@ -223,6 +223,18 @@ describe('transfer (D37)', () => {
     expect(list.rows[0].status).toBe('draft');
   });
 
+  it("an export's header holds the definition as the exporter may see it", async () => {
+    const editor = await makePrincipal(db, NOW, { id: 'prn_editor', role: 'editor' });
+    const headerFor = async (who: Principal) => {
+      const { ndjson } = await exportCollection(db, who, 'posts', NOW);
+      return (parseNdjson(ndjson)[0].value as { collection: Record<string, unknown> }).collection;
+    };
+    expect(await headerFor(admin)).toHaveProperty('workflow');
+    const seen = await headerFor(editor);
+    expect(seen).toMatchObject({ slug: 'posts' });
+    expect(seen).not.toHaveProperty('workflow');
+  });
+
   it('unauthorized import is denied outright (create gate)', async () => {
     const reader = await makePrincipal(db, NOW, { id: 'prn_reader', role: 'reader' });
     const text = toNdjson([

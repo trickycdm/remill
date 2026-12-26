@@ -53,6 +53,8 @@ const QUERIES: Record<string, readonly string[]> = {
  */
 describe('REST does not reveal a private collection', () => {
   let env: { DB: D1Database; MEDIA: R2Bucket; SESSION_SECRET: string; BASE_URL: string };
+  /** A real document in the hidden collection: knowing its id must not help. */
+  let secretId: string;
   let callers: { name: string; headers: Record<string, string> }[];
 
   beforeAll(async () => {
@@ -63,7 +65,7 @@ describe('REST does not reveal a private collection', () => {
     const admin = await makePrincipal(db, NOW, { id: 'prn_admin', role: 'admin' });
     await collectionsService.createCollection(db, admin, HIDDEN, NOW);
     await collectionsService.createCollection(db, admin, { slug: 'posts', name: 'Posts', shape: 'collection', fields }, NOW);
-    await docs.createDocument(db, admin, 'hidden', { title: 'Secret' }, NOW);
+    secretId = (await docs.createDocument(db, admin, 'hidden', { title: 'Secret' }, NOW)).id;
 
     // An editor of `posts` and nothing else.
     const bot = await access.createAgent(db, admin, 'posts-bot', NOW);
@@ -103,14 +105,15 @@ describe('REST does not reveal a private collection', () => {
     for (const { method, path } of routes) {
       if (method === 'ALL' || seen.has(`${method} ${path}`)) continue;
       seen.add(`${method} ${path}`);
-      for (const query of QUERIES[method] ?? ['']) {
+      const ids = path.includes('/:id') ? ['doc_unknown', secretId] : [''];
+      for (const [query, id] of (QUERIES[method] ?? ['']).flatMap((q) => ids.map((i) => [q, i] as const))) {
         const url = (slug: string) =>
-          path.replace(/:(collection|slug)/, slug).replace(/:\w+/g, 'doc_unknown') + query;
+          path.replace(/:(collection|slug)/, slug).replace(':id', id).replace(/:\w+/g, 'sub_unknown') + query;
         for (const caller of callers) {
           const hidden = await answer(method, url('hidden'), 'hidden', caller.headers);
           const missing = await answer(method, url('nothere'), 'nothere', caller.headers);
           if (hidden !== missing) {
-            differs.push(`${method} ${path}${query} as ${caller.name}: ${hidden.slice(0, 110)} | ${missing.slice(0, 110)}`);
+            differs.push(`${method} ${path}${query} (${id}) as ${caller.name}: ${hidden.slice(0, 110)} | ${missing.slice(0, 110)}`);
           }
         }
       }

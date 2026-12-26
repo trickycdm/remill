@@ -80,3 +80,10 @@ ideas stay here until promoted. Brainstormed 2026-07-17.
   `document` profile); the browser (`src/client/review.ts`) counts it. The quote is still found by
   its text, so only repeated or adjacent text is at risk. Likely fix: read the page field through `prepareInlineDocument` first, so both sides see the
   same markup and the `document` profile goes; it moves stored offsets, so test re-anchoring.
+- **A public collection's relation field names the collection it points to**, private or not: in
+  `/api/openapi.json`, in REST responses and exports (`relations`), and as a dead link on the page.
+  Titles stay hidden, so only the slug shows (D75 review). Leave the target out when the caller
+  cannot discover it.
+- **Admin forms have no size cap, and `/api/media` reads up to 25 MiB before it checks who is
+  asking.** Both need an account or are rate-limited (D74 review). Put `bodyCap` after
+  `requireAuth()`, starting with import and media upload.
