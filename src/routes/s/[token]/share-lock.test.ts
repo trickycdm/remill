@@ -14,22 +14,9 @@ import { createShareLink } from '@/services/access';
 import { SHARE_UNLOCK_LINK_RATE_LIMIT } from '@/middleware/rate-limit';
 import type { Principal } from '@/access';
 import type { CollectionDefinition } from '@/fields/types';
+import { limiterKV } from '@/test/rate-limit';
 
 const NOW = '2026-09-23T12:00:00Z';
-
-/** Minimal in-memory KV covering the get/put the limiter uses (mirrors
- *  security.test.ts's fakeKV). */
-function fakeKV(): KVNamespace {
-  const store = new Map<string, string>();
-  return {
-    async get(key: string) {
-      return store.get(key) ?? null;
-    },
-    async put(key: string, value: string) {
-      store.set(key, value);
-    },
-  } as unknown as KVNamespace;
-}
 
 const NOTES: CollectionDefinition = {
   slug: 'notes',
@@ -167,7 +154,7 @@ describe('GET/POST /s/:token — password-protected share links (D51)', () => {
       env.SESSION_SECRET,
       NOW,
     );
-    const withKv = { ...env, RATE_LIMIT: fakeKV() };
+    const withKv = { ...env, RATE_LIMIT: limiterKV() };
     const postFrom = (ip: string) =>
       app.request(
         `/s/${token}`,

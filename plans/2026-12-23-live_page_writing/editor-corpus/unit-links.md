@@ -1,0 +1,1 @@
+[ok](https://example.com) ![alt](/media/med_abc)

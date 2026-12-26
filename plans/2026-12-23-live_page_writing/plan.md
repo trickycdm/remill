@@ -1,6 +1,6 @@
 # A writing page for documents, and a smaller HTML page system
 
-**Status: RE-PLANNED — 2026-12-23** · step 0 (stop losing work, D72) shipped in v1.23.0 · PR 1 (steps 1–4) built 2026-12-26, not yet merged · steps 5–12 not started
+**Status: RE-PLANNED — 2026-12-23** · step 0 (stop losing work, D72) shipped in v1.23.0 · PR 1 (steps 1–4) shipped in v1.24.0 (2026-12-26) · step 5 done: Milkdown · steps 6–12 not started
 
 ## Bottom line
 
@@ -143,7 +143,11 @@ run at a time; Playwright only in the foreground and with the owner's approval; 
 
 ### PR 2 — saving underneath the writing page
 
-5. **Choose the editor library by measuring.** In a scratch folder (this downloads npm packages; ask
+5. **DONE 2026-12-26: Milkdown 7.27.0** (`@milkdown/kit`, commonmark and gfm presets).
+   All 38 test documents render the same after a round trip; Tiptap 3.35.3 lost content in 12, and in 2
+   after 98 lines of fixes. 162.2 KB gzipped against 166.0 KB. Typing, lists, undo and redo work from
+   the keyboard, Tab leaves the editor, and axe finds nothing. The documents are in `editor-corpus/`.
+   ~~**Choose the editor library by measuring.**~~ In a scratch folder (this downloads npm packages; ask
    the owner first) build two minimal editors: **Milkdown** (`@milkdown/core` with the commonmark
    and gfm presets, not Crepe, which pulls in Vue) and **Tiptap** (`@tiptap/core`, `starter-kit`,
    table and `@tiptap/markdown`, which is in beta). All are MIT. Milkdown starts ahead: it parses
@@ -187,7 +191,12 @@ run at a time; Playwright only in the foreground and with the owner's approval; 
    field exactly once in the form, a non-writable collection redirects to the form, and a reader gets
    a refusal; axe passes. [workstream: E, after 7]
 
-9. **The editor island.** `src/client/write.ts` mounts the chosen library over the body carrier and
+9. **The editor island.** *Found in step 5:* leave `remarkPreserveEmptyLinePlugin` out of the commonmark
+   preset, or an empty paragraph or list item is saved as a literal `<br />` that readers would see
+   (the check before opening cannot catch this, so test typing blank lines and empty items); task
+   lists draw no checkbox without a small node view or CSS; ship `prosemirror.css`, `tables.css` and
+   `gapcursor.css` from `@milkdown/prose`; read the text with `getMarkdown()` when saving, because the
+   change listener waits 200 ms; run `editor-corpus/` through the round trip as a unit test. `src/client/write.ts` mounts the chosen library over the body carrier and
    writes markdown back to it. A fixed toolbar (`role="toolbar"`, arrow keys): heading, bold, italic,
    link, bulleted and numbered lists, quote, code, table with row and column controls, image,
    undo, redo. Markdown shortcuts work as you type. Images come from the existing picker: refactor
@@ -238,7 +247,7 @@ PR 3) and `CLAUDE.md`, and runs the full end-to-end suite with the owner's appro
    pages unrestricted in look, feel and functionality. ~~Remove the sandboxed mode for good?~~ It is the only way to show HTML from someone
    you do not trust without it running as you. Nothing uses it, and only trusted accounts can write
    pages today. Git keeps it if that changes.
-2. **Open, needed before PR 2.** **Published documents: an Update button, not live autosave?** Recommended, as above.
+2. **DECIDED 2026-12-26: yes.** ~~Published documents: an Update button, not live autosave?~~ Recommended, as above.
 3. **DECIDED 2026-12-26: keep it.** ~~Keep click-to-fix on HTML pages?~~ Recommended: it works and needs no further effort. Removing
    it as well would delete roughly another 1,200 lines, and a typo would then mean Edit source or
    asking an agent.

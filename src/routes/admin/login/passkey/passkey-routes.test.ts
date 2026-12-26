@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { app } from '@/main';
+import { limiterKV } from '@/test/rate-limit';
 import { createTestD1 } from '@/test/d1';
 import { createTestAuthenticator } from '@/test/webauthn';
 import { LOGIN_RATE_LIMIT } from '@/middleware/rate-limit';
@@ -8,14 +9,6 @@ const ORIGIN = 'https://remill.test';
 const PASSWORD = 'remilladmin'; // the seeded dev admin (src/test/d1.ts)
 
 type TestEnv = { DB: D1Database; SESSION_SECRET: string; BASE_URL: string; RATE_LIMIT?: KVNamespace };
-
-function fakeKV(): KVNamespace {
-  const store = new Map<string, string>();
-  return {
-    get: async (key: string) => store.get(key) ?? null,
-    put: async (key: string, value: string) => void store.set(key, value),
-  } as unknown as KVNamespace;
-}
 
 /** The `name=value` session pair from a response, ready for a `Cookie` header.
  *  hono-sessions sets the cookie twice on login; like a browser, keep the last. */
@@ -122,7 +115,7 @@ describe('passkey routes (D58)', () => {
   });
 
   it('limits current-password guesses on enrolment per person', async () => {
-    env.RATE_LIMIT = fakeKV();
+    env.RATE_LIMIT = limiterKV();
     const Cookie = await passwordLogin();
     const guess = () =>
       postJson('/admin/account/passkeys/options', { name: 'Laptop', currentPassword: 'wrongpass' }, { Cookie });
@@ -147,7 +140,7 @@ describe('passkey routes (D58)', () => {
   });
 
   it('rate-limits options and verify on separate buckets', async () => {
-    env.RATE_LIMIT = fakeKV();
+    env.RATE_LIMIT = limiterKV();
     for (let i = 0; i < LOGIN_RATE_LIMIT.limit; i++) {
       expect((await postJson('/admin/login/passkey/options', {})).status).toBe(200);
     }
