@@ -98,7 +98,10 @@ describe('REST does not reveal a private collection', () => {
     return said.join(' + ');
   }
 
-  it('answers alike for a hidden collection and a missing one, on every route', async () => {
+  // One test per caller: together they send over a thousand requests, more than
+  // one test's time limit holds on a slow machine.
+  it.each([0, 1, 2])('answers alike for a hidden collection and a missing one, on every route (caller %i)', async (n) => {
+    const caller = callers[n];
     const routes = app.routes.filter((r) => r.path.startsWith('/api/c/:collection') || r.path === '/api/collections/:slug');
     const seen = new Set<string>();
     const differs: string[] = [];
@@ -109,18 +112,16 @@ describe('REST does not reveal a private collection', () => {
       for (const [query, id] of (QUERIES[method] ?? ['']).flatMap((q) => ids.map((i) => [q, i] as const))) {
         const url = (slug: string) =>
           path.replace(/:(collection|slug)/, slug).replace(':id', id).replace(/:\w+/g, 'sub_unknown') + query;
-        for (const caller of callers) {
-          const hidden = await answer(method, url('hidden'), 'hidden', caller.headers);
-          const missing = await answer(method, url('nothere'), 'nothere', caller.headers);
-          if (hidden !== missing) {
-            differs.push(`${method} ${path}${query} (${id}) as ${caller.name}: ${hidden.slice(0, 110)} | ${missing.slice(0, 110)}`);
-          }
+        const hidden = await answer(method, url('hidden'), 'hidden', caller.headers);
+        const missing = await answer(method, url('nothere'), 'nothere', caller.headers);
+        if (hidden !== missing) {
+          differs.push(`${method} ${path}${query} (${id}) as ${caller.name}: ${hidden.slice(0, 110)} | ${missing.slice(0, 110)}`);
         }
       }
     }
     expect(seen.size).toBeGreaterThan(15);
     expect(differs).toEqual([]);
-  });
+  }, 20_000);
 
   it('lists it only to a caller who may read or manage it, whatever roles stand behind a narrower token', async () => {
     for (const caller of callers) {
