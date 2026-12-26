@@ -1,7 +1,7 @@
 import { createFactory } from 'hono/factory';
 import type { Env } from '@/types';
 import { pathParam } from '@/lib/http';
-import { apiPrincipal, apiJson, assertBodyWithinLimit, MAX_IMPORT_BODY_BYTES } from '@/lib/api';
+import { apiPrincipal, apiJson, assertBodyWithinLimit, textBody, MAX_IMPORT_BODY_BYTES } from '@/lib/api';
 import { rateLimit, IMPORT_RATE_LIMIT } from '@/middleware/rate-limit';
 import { getDb } from '@/db/client';
 import { importCollection } from '@/services/transfer';
@@ -20,7 +20,7 @@ export const onRequestPost = factory.createHandlers(
     const now = nowIso();
     const principal = await apiPrincipal(c, now);
     const slug = pathParam(c, 'collection');
-    const text = await c.req.text();
+    const text = await textBody(c, MAX_IMPORT_BODY_BYTES);
     const result = await importCollection(getDb(c.env.DB), principal, slug, text, now, {
       dryRun: c.req.query('dryRun') === '1',
     });

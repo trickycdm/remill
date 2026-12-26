@@ -81,6 +81,21 @@ describe('GET/POST /s/:token — password-protected share links (D51)', () => {
     expect(html).not.toContain('name="description"');
   });
 
+  it('an open link is never cached, as a page or as JSON: it can be revoked', async () => {
+    const { token } = await createShareLink(
+      db,
+      editor,
+      { collection: 'notes', documentId: docId, actions: ['read'] },
+      env.SESSION_SECRET,
+      NOW,
+    );
+    for (const accept of ['text/html', 'application/json']) {
+      const res = await app.request(`/s/${token}`, { headers: { Accept: accept } }, env);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store');
+    }
+  });
+
   it('JSON Accept on a locked link returns 401 LOCKED', async () => {
     const { token } = await createShareLink(
       db,

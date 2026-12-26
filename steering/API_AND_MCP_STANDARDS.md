@@ -165,9 +165,9 @@ revisions; media upload; `/media/:id[/:variant]` serving; **item-grant sharing**
   action (import must not bypass "agent drafts, human publishes"). The header's def slug must
   match the target; import NEVER mutates the definition. `?dryRun=1` validates without writing.
   Response `{created, updated, failed, errors:[{line, id?, error}]}` — per-line errors, the run
-  never aborts. Body-cap table: REST JSON 1 MiB · `/api/pages` 2 MiB (both checked on the bytes
-  read, `textBody`) · /mcp 8 MiB · import 10 MiB (both on the declared length only) · media
-  multipart 25 MiB (service cap). A route whose JSON body is optional reads it with
+  never aborts. Body-cap table: REST JSON 1 MiB · `/api/pages` 2 MiB · /mcp 8 MiB · import 10 MiB
+  (`textBody`) · media multipart 25 MiB · OAuth, sign-in, invitation and share-link posts 1 MiB
+  (`bodyCap`), all counted on the bytes received (D74). A route whose JSON body is optional reads it with
   `optionalJsonBody`: only an EMPTY body means "nothing sent"; never `jsonBody(c).catch(…)`, which
   turns a malformed or oversized body into the route's default action.
   Independently, a stored document may not exceed `MAX_DOCUMENT_BYTES` (1.8 MB of JSON, D62).

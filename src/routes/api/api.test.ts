@@ -146,6 +146,19 @@ describe('REST API — integration through the Hono app', () => {
     expect(after.status).toBe(200);
     expect(after.json.data.data.title).toBe('Secret Draft');
 
+    // Naming another document does not reach it: permission was checked on that one.
+    const other = await req('/api/c/posts', {
+      method: 'POST',
+      headers: { ...auth(editorToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Another' }),
+    });
+    const crossed = await req(`/api/c/posts/${other.json.data.id}/grants`, {
+      method: 'DELETE',
+      headers: { ...auth(adminToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ grantId }),
+    });
+    expect(crossed.status).toBe(404);
+
     // The grant is listable, then revocable.
     const list = await req(`/api/c/posts/${id}/grants`, { headers: auth(adminToken) });
     expect(list.status).toBe(200);

@@ -316,12 +316,17 @@ onto the record — any field an attacker named got written. remill's fix, from 
   There is intentionally **no in-app site-wide/global tier** (D40): a `kv.put` per request exhausts
   the Cloudflare free-tier KV write budget, so volumetric abuse is left to Cloudflare's edge DDoS +
   zone WAF, and only the abuse-prone endpoints above hold their own limiters.
-- **Per-surface body caps (SEC-4/D34)**: reject oversized bodies BEFORE parsing. REST JSON = 1 MiB
-  (`MAX_JSON_BODY_BYTES`) and `/api/pages` = 2 MiB, both through `textBody`, which counts the bytes
-  as they arrive and stops at the cap; `/mcp` = 8 MiB (`MAX_MCP_BODY_BYTES` — base64 upload
-  payloads) and import = 10 MiB, still on the declared length only (`assertBodyWithinLimit`; in
-  `plans/BACKLOG.md`); multipart uploads = 25 MiB at the service. New surfaces use `textBody`.
+- **Per-surface body caps (SEC-4/D34/D74)**: count the bytes as they arrive and stop at the cap,
+  BEFORE parsing — a declared `Content-Length` is only an early hint, and a request may leave it
+  out. Handlers that read text use `textBody` (REST JSON 1 MiB, `/api/pages` 2 MiB, `/mcp` 8 MiB for
+  base64 uploads, import 10 MiB). Handlers that use Hono's `parseBody`/`json`, which have no limit,
+  need `bodyCap` in front: `main.tsx` puts 1 MiB on every path a signed-out caller can post to
+  (`ANONYMOUS_POST_PATHS`; a test fails when a new one is outside it), and `/api/media` has 25 MiB.
   A new surface picks the smallest cap that fits its payloads — never silently inherit a larger one.
+
+- **A response any cache may keep carries no session (D74).** The session middleware writes a cookie
+  to every response and removes it again from `Cache-Control: public` ones (media). Anything opened
+  by a revocable link (`/s/…`) is `private, no-store`, in every form.
 
 ## 9. AI / agent safety
 
