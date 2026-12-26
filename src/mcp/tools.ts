@@ -1088,8 +1088,7 @@ export async function buildToolsForPrincipal(
   const isKnown = (def: CollectionDefinition) =>
     discoverable.defs.includes(def) || toolsOn(def).length > 0;
   const unavailable = (slug: string, available: string[]) =>
-    // Hidden and nonexistent are ONE answer (D46) — and it must come from here:
-    // several write services look the collection up before they authorize.
+    // Hidden and nonexistent are ONE answer (D46).
     new McpToolError(new ForbiddenError(`Unknown or unavailable collection '${slug}'.`), { available });
 
   /** The per-call half of a spec's condition. Refusals here never reach the
@@ -1133,7 +1132,7 @@ export async function buildToolsForPrincipal(
   // `describe_collection` is what the per-collection tool schemas used to carry.
   const actionsOn = (def: CollectionDefinition) => ACTIONS.filter((a) => can(a, def));
   const view = (def: CollectionDefinition) =>
-    discoverable.internals ? def : collectionsService.toPublicView(def);
+    discoverable.seesWhole(def) ? def : collectionsService.toPublicView(def);
   tools.unshift(
     {
       name: 'list_collections',

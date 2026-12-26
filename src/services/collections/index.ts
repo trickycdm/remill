@@ -682,18 +682,20 @@ export function toPublicView(def: CollectionDefinition): PublicCollectionView {
   };
 }
 
-/** Whether the principal may see full collection internals. `manage_schema` is the
- *  gate: schema managers author these definitions, so they see them whole. This is
- *  a read-only capability check for projection selection — NOT an authorize()
- *  decision (discovery itself is public), so it is deliberately un-audited. */
-function canSeeInternals(perms: readonly EffectivePermission[]): boolean {
-  return perms.some((p) => p.action === 'manage_schema');
+/** Which collections the caller may author, and so sees WHOLE — `private` ones
+ *  included. `manage_schema`, intersected with a token's scope: a narrow token
+ *  minted for a schema manager sees no more than its scope says (D75). A read-only
+ *  capability check for projection selection — NOT an authorize() decision
+ *  (discovery itself is public), so it is deliberately un-audited. */
+function authoredBy(perms: readonly EffectivePermission[], principal: Principal): (slug: string) => boolean {
+  const slugs = collectionsWithActionFrom(perms, principal, 'manage_schema');
+  return (slug) => slugs === '*' || slugs.includes(slug);
 }
 
 /** Whether a definition appears in discovery at all (D46). A `private` collection
  *  is visible only to principals with a role/token-scope `read` on it (item
  *  grants deliberately don't confer discovery — matching MCP tool visibility);
- *  `manage_schema` holders are handled before this check. */
+ *  whoever may author it is handled before this check. */
 function canDiscover(def: CollectionDefinition, readable: '*' | string[]): boolean {
   return def.access?.private !== true || readable === '*' || readable.includes(def.slug);
 }
@@ -701,16 +703,19 @@ function canDiscover(def: CollectionDefinition, readable: '*' | string[]): boole
 /** The pure half of discovery (TD-3: resolve once, derive many) — for callers
  *  that already hold the definitions and the principal's permissions (the MCP
  *  tool builder). `defs` are the definitions the principal may discover, WHOLE;
- *  `internals` says whether they may also be SHOWN whole (schema managers) or
- *  must go through `toPublicView` first. */
+ *  `seesWhole` says whether one may also be SHOWN whole (to its schema managers)
+ *  or must go through `toPublicView` first. */
 export function discoverableFrom(
   defs: readonly CollectionDefinition[],
   perms: readonly EffectivePermission[],
   principal: Principal,
-): { defs: CollectionDefinition[]; internals: boolean } {
-  if (canSeeInternals(perms)) return { defs: [...defs], internals: true };
+): { defs: CollectionDefinition[]; seesWhole: (def: CollectionDefinition) => boolean } {
+  const authored = authoredBy(perms, principal);
   const readable = collectionsWithActionFrom(perms, principal, 'read');
-  return { defs: defs.filter((d) => canDiscover(d, readable)), internals: false };
+  return {
+    defs: defs.filter((d) => authored(d.slug) || canDiscover(d, readable)),
+    seesWhole: (def) => authored(def.slug),
+  };
 }
 
 /** List collections for discovery: full definitions for schema managers, the
@@ -720,10 +725,10 @@ export function discoverableFrom(
 export async function listCollectionsForDiscovery(
   db: Database,
   principal: Principal,
-): Promise<CollectionDefinition[] | PublicCollectionView[]> {
+): Promise<(CollectionDefinition | PublicCollectionView)[]> {
   const perms = await getPrincipalPermissions(db, principal.id);
-  const { defs, internals } = discoverableFrom(await q.listCollections(db), perms, principal);
-  return internals ? defs : defs.map(toPublicView);
+  const { defs, seesWhole } = discoverableFrom(await q.listCollections(db), perms, principal);
+  return defs.map((def) => (seesWhole(def) ? def : toPublicView(def)));
 }
 
 /** Get one collection for discovery, projected per the caller's capability. A
@@ -737,7 +742,7 @@ export async function getCollectionForDiscovery(
   const def = await q.getCollection(db, slug);
   if (!def) return null;
   const perms = await getPrincipalPermissions(db, principal.id);
-  if (canSeeInternals(perms)) return def;
+  if (authoredBy(perms, principal)(def.slug)) return def;
   if (!canDiscover(def, collectionsWithActionFrom(perms, principal, 'read'))) return null;
   return toPublicView(def);
 }

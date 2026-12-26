@@ -18,7 +18,7 @@
 
 import type { Database } from '@/db/client';
 import type { Principal } from '@/access';
-import { authorize } from '@/access';
+import { authorize, canAuthorize } from '@/access';
 import type { CollectionDefinition } from '@/fields/types';
 import { getCollection, listCollections } from '@/db/queries/collections';
 import { getDocumentCollection, VISIBILITIES, type Visibility } from '@/db/queries/documents';
@@ -62,12 +62,7 @@ export async function exportCollection(
   slug: string,
   now: string,
 ): Promise<ExportResult> {
-  const def = await getCollection(db, slug);
-  if (!def) throw new NotFoundError('Collection');
-
-  const lines: unknown[] = [
-    { kind: EXPORT_KIND, version: EXPORT_VERSION, exportedAt: now, collection: def },
-  ];
+  const lines: unknown[] = [];
   let count = 0;
   let cursor: string | undefined;
   do {
@@ -89,7 +84,11 @@ export async function exportCollection(
     }
     cursor = page.nextCursor;
   } while (cursor);
-  return { ndjson: toNdjson(lines), count };
+  // The header, last: the gated list above has refused anyone who may not read.
+  const def = await getCollection(db, slug);
+  if (!def) throw new NotFoundError('Collection');
+  const header = { kind: EXPORT_KIND, version: EXPORT_VERSION, exportedAt: now, collection: def };
+  return { ndjson: toNdjson([header, ...lines]), count };
 }
 
 // ---------------------------------------------------------------------------
@@ -153,6 +152,11 @@ export async function importCollection(
   now: string,
   opts: { readonly dryRun?: boolean } = {},
 ): Promise<ImportResult> {
+  // Someone who can write nothing here is refused before the collection is looked
+  // up or the file is read: either answer would say whether it exists (D75).
+  if (!(await canAuthorize(db, principal, 'update', { collection }, now))) {
+    await authorize(db, principal, 'create', { collection }, now);
+  }
   const def = await getCollection(db, collection);
   if (!def) throw new NotFoundError('Collection');
 

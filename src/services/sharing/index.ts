@@ -125,11 +125,15 @@ export async function mintApiShareLink(
   if (mode !== 'group' && mode !== 'individual') {
     throw new InputValidationError([{ path: 'review.mode', message: "review.mode must be 'group' or 'individual'." }]);
   }
-  const def = await getCollectionOrThrow(db, input.collection);
-  if (!hasReviewSurface(def)) {
-    throw new InputValidationError([
-      { path: 'review', message: `${def.name} pages have no comment panel, so a review link would be read-only.` },
-    ]);
+  // Said only to someone who may share this document. Anyone else is refused by
+  // createReviewLink, alike for a collection that is hidden and one that isn't there.
+  if (await canAuthorize(db, principal, 'share_link', { collection: input.collection, documentId: input.documentId }, now)) {
+    const def = await getCollectionOrThrow(db, input.collection);
+    if (!hasReviewSurface(def)) {
+      throw new InputValidationError([
+        { path: 'review', message: `${def.name} pages have no comment panel, so a review link would be read-only.` },
+      ]);
+    }
   }
   const reviewer = text(review.reviewer);
   const link = await createReviewLink(

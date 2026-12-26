@@ -92,8 +92,8 @@ FieldType contract against all six surfaces before merging.
   `?render=` on the REST document GET. The render names are advertised ONLY where the template
   declares them — in `describe_collection`'s `renders` and the OpenAPI param enum, both derived
   from code, so schema drift is impossible. Tailoring is by ROLE + BUDGET, never model vendor. The
-  `renderDocumentText` service validates the render name against code metadata BEFORE the document
-  read (no existence oracle). See TECH_DECISIONS D47.
+  `renderDocumentText` service reads the document FIRST: what is wrong with a render name says which
+  template the collection uses, so only someone who can read it hears that (D75). See TECH_DECISIONS D47.
 - **Explicit slot binding (`bind`, D42).** When convention would guess wrong (an `author` text field
   winning the dek slot), the optional `bind` key pins the scalar slots explicitly:
   `{ title?, hero?, lead? }` → field keys. CLOSED shape (strictObject, the workflow/access posture);

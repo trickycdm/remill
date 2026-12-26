@@ -229,9 +229,10 @@ describe('transfer (D37)', () => {
       { kind: 'remill-export', version: 1, exportedAt: NOW, collection: POSTS },
       { kind: 'document', data: { title: 'nope' } },
     ]);
-    const result = await importCollection(db, reader, 'posts', text, NOW);
-    expect(result.created).toBe(0);
-    expect(result.failed).toBe(1); // per-line create deny — reported, not thrown
+    // Before the file is read, on a dry run too.
+    for (const dryRun of [false, true]) {
+      await expect(importCollection(db, reader, 'posts', text, NOW, { dryRun })).rejects.toThrow(ForbiddenError);
+    }
   });
 
   it('snapshot writes per-collection NDJSON + media metadata + manifest under snapshots/<ISO>/', async () => {

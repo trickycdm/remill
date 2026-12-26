@@ -80,8 +80,11 @@ export async function searchSite(
   const candidates = params.collection
     ? defs.filter((d) => d.slug === params.collection)
     : defs.filter((d) => !d.protected || d.slug === PAGES_COLLECTION);
+  // "Not found" only to someone who could have read it. Anyone else gets what an
+  // unreadable collection gives them, no hits: the two must look alike (D46).
   if (params.collection && !candidates.length) {
-    throw new NotFoundError(`Collection '${params.collection}'`);
+    const resolved = await resolveAccess(db, principal.id, params.collection);
+    if (canRead(principal, params.collection, resolved)) throw new NotFoundError(`Collection '${params.collection}'`);
   }
 
   const scopes: SearchScope[] = [];

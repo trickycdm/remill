@@ -274,6 +274,12 @@ code. The audit log is itself readable only with `manage_access`.
   need: `getSettings()` reads the `settings` singleton's non-sensitive display fields via a witness-free
   query (mirroring `collectionPublicRead`). WRITES to settings still run the full `authorize()`-gated
   document pipeline. Do not widen this to document content.
+- **Authorize before you look the collection up (D75).** A service that answers "no such collection"
+  before its permission check tells anyone which slugs exist, `private` ones included (D46). Call
+  `authorize()` first and load the definition after it; say anything about the collection (its
+  template, its fields, whether it has a comment panel) only once the caller has passed. A missing
+  collection and a hidden one then get the same 403. `src/routes/api/private-collections.test.ts`
+  walks every REST route that takes a slug and compares the two answers.
 - **Past revisions need `update`, never just `read` (D71).** A revision can hold a draft, or text
   an editor removed on purpose. `listRevisions`, `listRevisionMeta` and `getRevisionData` all
   authorize `update`; a new way to reach old content must do the same.
