@@ -25,8 +25,7 @@ import { RetiredPage } from '@/components/retired-page';
 import { Card, CardContent, Button, FormField, Input } from '@/components/ui';
 import { isReviewLink } from '@/services/comments';
 import { reviewerRequest, reviewerPanel } from '@/lib/review-http';
-import { ViewerShell } from '@/components/layouts/viewer-shell';
-import { prepareInlineDocument } from '@/lib/inline/document';
+import { PageViewer } from '@/components/viewer/page-viewer';
 import { pageOf } from '@/lib/page';
 import { usePagePolicy } from '@/middleware/security-headers';
 
@@ -162,17 +161,14 @@ export const onRequestGet = factory.createHandlers(async (c) => {
       usePagePolicy(c);
       c.header('Cache-Control', 'private, no-store');
       const title = titleOf(def, doc);
-      const { field } = page;
       const panel = isReviewLink(grant) ? await reviewerPanel(await reviewerRequest(c)) : null;
       return c.render(
-        <ViewerShell
+        <PageViewer
           title={title}
-          inline={{ page: prepareInlineDocument(page.html), field }}
+          page={page}
           home={{ href: '/', label: `${settings.siteName?.trim() || 'remill'} home` }}
-          review={panel ? { panel } : undefined}
-        >
-          {panel ? <Script src="/src/client/review.ts" /> : null}
-        </ViewerShell>,
+          panel={panel}
+        />,
         { title, bare: true, noindex: true },
       );
     }

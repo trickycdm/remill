@@ -25,6 +25,30 @@ import { VisibilityStamp } from '@/components/admin/visibility-stamp';
 import type { InlineDocument } from '@/lib/inline/document';
 import { InlinePage } from '@/components/inline-page';
 
+/**
+ * Paints the page's background colour behind the whole document area, as a
+ * browser does with a body's. The wrapper standing in for the body has a body's
+ * margin and only its content's height, so on its own a dark page would sit in a
+ * white border. Inline, so it runs before the first paint; again when a loaded
+ * stylesheet, the wrapper's own class or style, or the system theme may have
+ * changed the colour. Drawn as a layer over the white canvas: a transparent
+ * background leaves it white. Static string, no interpolated data.
+ */
+const CANVAS_SNIPPET = `(function () {
+  var main = document.getElementById('main-content');
+  var page = main && main.querySelector('.rm-page');
+  if (!page) return;
+  function paint() {
+    var colour = getComputedStyle(page).backgroundColor;
+    main.style.backgroundImage = 'linear-gradient(' + colour + ',' + colour + ')';
+  }
+  paint();
+  addEventListener('load', paint);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint);
+  new MutationObserver(paint).observe(page, { attributes: true, attributeFilter: ['class', 'style'] });
+  new MutationObserver(paint).observe(document.head, { childList: true });
+})()`;
+
 export function ViewerShell({
   title,
   inline,
@@ -59,7 +83,7 @@ export function ViewerShell({
   children?: unknown;
 }) {
   return (
-    <div class="min-h-dvh bg-canvas">
+    <div class="flex min-h-dvh flex-col bg-canvas">
       <a
         href="#main-content"
         class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-surface-raised focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-ink focus:shadow-md focus:outline-2 focus:outline-offset-2 focus:outline-ring"
@@ -91,18 +115,20 @@ export function ViewerShell({
       {notice}
       {/* White, not a theme token: this is the DOCUMENT's canvas, and a page
           that sets no background expects the browser default in both themes.
+          It fills the window under the bar, however short the page is.
           Reviewing, the comment cards sit in a column beside the page
           on wide screens (body.rm-review-margin, set by the island) and
           the panel follows it on narrow ones. */}
       <main
         id="main-content"
-        class="bg-white"
+        class="flex-1 bg-white"
         data-rm-editing={editing ? '' : undefined}
         data-rm-revision={editing?.revision}
         data-rm-edit-url={editing?.saveUrl}
         data-rm-edit-field={editing ? inline.field : undefined}
       >
         <InlinePage page={inline.page} field={inline.field} />
+        <script dangerouslySetInnerHTML={{ __html: CANVAS_SNIPPET }} />
         {review?.panel}
       </main>
       {children}

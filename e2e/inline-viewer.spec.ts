@@ -112,7 +112,7 @@ test.describe.serial('Inline viewer — sharing and versions', () => {
   const TITLE = `Viewer metrics ${RUN}`;
   const HTML = `<!doctype html>
 <html lang="en">
-<head><title>Viewer metrics</title></head>
+<head><title>Viewer metrics</title><style>body { background: rgb(20, 30, 60); color: rgb(240, 240, 240); }</style></head>
 <body>
   <h1 id="metrics-title">Quarterly metrics</h1>
   <p id="ran"></p>
@@ -137,6 +137,25 @@ test.describe.serial('Inline viewer — sharing and versions', () => {
   });
   test.afterAll(async () => {
     await ctx.close();
+  });
+
+  test("a short page's background fills the window under the bar, to every edge", async () => {
+    await page.goto(viewPath);
+    await expect(page.locator('#metrics-title')).toBeVisible();
+    const seen = await page.evaluate(() => {
+      const main = document.getElementById('main-content')!;
+      const bar = document.querySelector('[data-rm-shell-bar]')!.getBoundingClientRect();
+      const box = main.getBoundingClientRect();
+      return {
+        gapUnderBar: Math.round(box.top - bar.bottom),
+        short: Math.round(window.innerHeight - box.bottom),
+        left: box.left,
+        right: Math.round(document.documentElement.clientWidth - box.right),
+        layer: getComputedStyle(main).backgroundImage,
+      };
+    });
+    expect(seen).toMatchObject({ gapUnderBar: 0, short: 0, left: 0, right: 0 });
+    expect(seen.layer).toContain('rgb(20, 30, 60)');
   });
 
   test('the owner shares from the viewer; an anonymous reader gets the page and no owner actions, until revoked', async ({

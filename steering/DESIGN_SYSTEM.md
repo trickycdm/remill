@@ -247,7 +247,8 @@ Hono JSX only — plain functions returning JSX, no hooks/`this`/React, `class=`
   share links → the Share `Drawer` (`size="lg"`), comments → the review overlay,
   revision history → the revisions page. Rail sections are hairline-divided
   (`RailSection`), not stacked cards; the Save card alone keeps a surface because it
-  floats while stuck. If a rail section can grow with data, cap it and link out.
+  floats while stuck, on a strip of `bg-canvas` that reaches the top bar and fades out below it
+  (without the strip, sections show through above the card and butt against its edge). If a rail section can grow with data, cap it and link out.
 - **Spacing rhythm:** 4px base (Tailwind default scale); cards `gap`/padding in
   multiples of 4/5; page sections separated by `gap-6`+ and hairline rules.
 
@@ -274,7 +275,7 @@ in the adjacent text or the button's `aria-label`. Add an icon by pasting its Lu
 path data into a new exported function; wire status/nav icons through props, never a
 runtime icon-name lookup.
 
-## Lessons from the framed viewer (D60)
+## Lessons from the page viewer
 
 - **Never butt a Tailwind class against `${` in a template literal.** `` `lg:flex-row${on ? ' x' : ''}` ``
   makes the scanner read `lg:flex-row${on` as the candidate, so `lg:flex-row` is never generated and

@@ -58,24 +58,25 @@ FieldType contract against all six surfaces before merging.
   rejected without `publicRead` (there every document is private whatever is stored, D57). An
   import's preserved visibility still wins. The collection builder has no control for it and
   carries it over on save.
-- **Render mode (D27, D60, D63).** `renderMode: 'shell' | 'raw' | 'frame' | 'inline'` picks the render for the
+- **Render mode (D27, D63, D73).** `renderMode: 'shell' | 'raw' | 'inline'` picks the render for the
   collection: `shell` (default) wraps `document-view` in the public shell; `raw` serves the
-  **first** `html` field's value verbatim as the whole page (`rawPageHtml(def, doc)`, bypassing the
-  layout) on `/:collection/:slug` and `/s/:token` alike; `frame` shows that same field in a
-  sandboxed iframe inside `ViewerShell` (`framePageHtml(def, data)` + `mintFrameSrc`) on those two
-  routes AND on the admin view, so the author's scripts never run on remill's origin; `inline`
-  (D63) shows it IN `ViewerShell` on the same three surfaces (`inlinePageHtml(def, data)` +
-  `prepareInlineDocument` → `InlinePage`): document tags dropped, `<style>`s scoped to the
-  `.rm-page` wrapper (`body`/`html`/`:root` rewritten to `:scope`), scripts run on remill's
-  origin, comments work directly. Validated on write — every non-shell mode requires at least one
-  `html` field — and an empty value falls back to shell rendering. `inline` is the default for
-  pages a trusted author (or their agents) writes; `frame` for writers you would not hand the
-  viewer's session; keep `raw` for public sites that must be indexed as their own page. Inline
-  rendering is faithful but not isolated: font-family names are document-global (a page's Google
-  Font and remill's self-hosted face of the same name both apply), `100vh` is the whole window
-  (the bar included), and a `position: fixed` element at `top: 0` sits over the sticky bar. The column's CHECK lists the modes: a
-  new mode is a column-swap migration (0019 is the precedent), **never a rebuild of `collections`**
-  — dropping it would cascade away every document.
+  **first** `html` field's value verbatim as the whole page, bypassing the layout, on
+  `/:collection/:slug` and `/s/:token` alike; `inline` (D63) shows that same field inside the page
+  viewer (`PageViewer` around `ViewerShell`) on those two routes AND on the admin view: document
+  tags dropped, `<style>`s scoped to the `.rm-page` wrapper (`body`/`html`/`:root` rewritten to
+  `:scope`), scripts run on remill's origin, comments work directly (`prepareInlineDocument` →
+  `InlinePage`). **`pageOf(def, data)` (`src/lib/page.ts`) is the one place that decides**: `raw`,
+  `inline`, `retired`, or null for the ordinary document view (shell mode, or an empty page field).
+  Never test `renderMode` in a route. Validated on write — every non-shell mode requires at least
+  one `html` field. `inline` is the default for pages a trusted author (or their agents) writes;
+  keep `raw` for public sites that must be indexed as their own page. Inline rendering is faithful
+  but not isolated: font-family names are document-global (a page's Google Font and remill's
+  self-hosted face of the same name both apply), `100vh` is the whole window (the bar included),
+  and a `position: fixed` element at `top: 0` sits over the sticky bar. `'frame'` (a sandboxed
+  iframe, D60) was removed in D73: a stored row may still hold it and reads as `retired`, a notice;
+  no write accepts it. The column's CHECK lists the modes: a new mode is a column-swap migration
+  (0019 is the precedent), **never a rebuild of `collections`** — dropping it would cascade away
+  every document.
 - **Render template (D41).** Beside `renderMode`, an optional `template` key selects a purpose-built
   READING layout from the registry (`src/templates/`) for the shell-rendered public page — the code
   side of the render surface (templates are CODE; the key is DATA — the field-registry grain applied
@@ -196,7 +197,7 @@ Rules:
   ],
   "workflow": { "draftPublish": true },     // declarative behaviors, not code hooks
   "access": { "publicRead": true },         // publicRead XOR private (D46) — anon read vs hide-from-discovery
-  "renderMode": "shell"                     // 'shell' (default) | 'raw' | 'frame' | 'inline' — see render mode (D27, D60, D63)
+  "renderMode": "shell"                     // 'shell' (default) | 'raw' | 'inline' — see render mode (D27, D63, D73)
 }
 ```
 

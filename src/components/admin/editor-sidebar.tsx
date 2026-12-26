@@ -262,90 +262,95 @@ export function EditorSidebar(props: EditorSidebarProps): JSX.Element {
     // No own scroll and no max-height: the rail flows with the page (see the
     // file header). `min-w-0` lets long values truncate instead of widening it.
     <aside class="flex min-w-0 flex-col gap-5" aria-label="Document actions">
-      {/* ── Save / Publish — the one sticky piece ─────────────────────────── */}
-      <Card class="lg:sticky lg:top-20 lg:z-10">
-        <CardContent class="flex flex-col gap-3 p-4">
-          {/* Associated submit: fires #editor-form's @post from outside the form. */}
-          {/* Below lg the MobileSaveBar carries Save, so only one is ever shown. */}
-          <Button type="submit" form={props.formId} busy="$busy" class="w-full max-lg:hidden">
-            {props.submitLabel}
-          </Button>
+      {/* ── Save / Publish — the one sticky piece ─────────────────────────────
+          The sections scroll under it, so it carries a strip of page colour from
+          the top bar down, fading out below the card: they slide away beneath it
+          instead of showing through around its edges. */}
+      <div class="lg:sticky lg:top-16 lg:z-10 lg:-mt-4 lg:-mb-2 lg:bg-canvas lg:pt-4 lg:pb-2 lg:after:pointer-events-none lg:after:absolute lg:after:inset-x-0 lg:after:top-full lg:after:h-3 lg:after:bg-linear-to-b lg:after:from-canvas lg:after:to-transparent">
+        <Card>
+          <CardContent class="flex flex-col gap-3 p-4">
+            {/* Associated submit: fires #editor-form's @post from outside the form. */}
+            {/* Below lg the MobileSaveBar carries Save, so only one is ever shown. */}
+            <Button type="submit" form={props.formId} busy="$busy" class="w-full max-lg:hidden">
+              {props.submitLabel}
+            </Button>
 
-          {props.mode === 'edit' && props.def.workflow?.draftPublish ? (
-            props.canUpdate ? (
-              <Button
-                type="submit"
-                form={props.formId}
-                name="_then"
-                value={props.doc.status === 'published' ? 'unpublish' : 'publish'}
-                variant="secondary"
-                class="w-full"
-              >
-                {props.doc.status === 'published' ? 'Unpublish' : 'Publish'}
-              </Button>
-            ) : (
-              <form method="post" action={`/admin/c/${props.slug}/${props.id}/publish`} class="contents">
-                <input type="hidden" name="publish" value={props.doc.status === 'published' ? '0' : '1'} />
-                <Button type="submit" variant="secondary" class="w-full">
-                  {props.doc.status === 'published' ? 'Unpublish' : 'Publish'}
-                </Button>
-              </form>
-            )
-          ) : null}
-
-          {/* Scheduled publishing (D32) — drafts only; a published doc can't
-              hold a schedule (manual publish clears any pending one). */}
-          {props.mode === 'edit' && props.canUpdate && props.def.workflow?.draftPublish && props.doc.status === 'draft' ? (
-            props.doc.publishAt ? (
-              <div class="flex flex-col gap-2 border-t border-border pt-3">
-                <p class="text-sm text-ink-muted">
-                  Scheduled for <strong class="font-medium text-ink">{formatDate(props.doc.publishAt, props.settings)}</strong>
-                </p>
+            {props.mode === 'edit' && props.def.workflow?.draftPublish ? (
+              props.canUpdate ? (
                 <Button
                   type="submit"
                   form={props.formId}
                   name="_then"
-                  value="unschedule"
+                  value={props.doc.status === 'published' ? 'unpublish' : 'publish'}
                   variant="secondary"
-                  size="sm"
                   class="w-full"
                 >
-                  Cancel schedule
+                  {props.doc.status === 'published' ? 'Unpublish' : 'Publish'}
                 </Button>
-              </div>
-            ) : (
-              <details class="group border-t border-border pt-3">
-                <summary class="inline-flex cursor-pointer list-none items-center gap-1 text-sm font-medium text-accent-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-                  <DisclosureChevron />
-                  Schedule for later
-                </summary>
-                <div class="mt-3 flex flex-col gap-2">
-                  <label for="rm-publish-at" class="text-sm font-medium text-ink-muted">
-                    Publish at
-                  </label>
-                  {/* Not `required`: it belongs to the editor form, and a plain
-                      Save must not demand a date. The server asks for one. */}
-                  <Input id="rm-publish-at" form={props.formId} name="_publish_at" type="datetime-local" size="sm" />
+              ) : (
+                <form method="post" action={`/admin/c/${props.slug}/${props.id}/publish`} class="contents">
+                  <input type="hidden" name="publish" value={props.doc.status === 'published' ? '0' : '1'} />
+                  <Button type="submit" variant="secondary" class="w-full">
+                    {props.doc.status === 'published' ? 'Unpublish' : 'Publish'}
+                  </Button>
+                </form>
+              )
+            ) : null}
+
+            {/* Scheduled publishing (D32) — drafts only; a published doc can't
+                hold a schedule (manual publish clears any pending one). */}
+            {props.mode === 'edit' && props.canUpdate && props.def.workflow?.draftPublish && props.doc.status === 'draft' ? (
+              props.doc.publishAt ? (
+                <div class="flex flex-col gap-2 border-t border-border pt-3">
+                  <p class="text-sm text-ink-muted">
+                    Scheduled for <strong class="font-medium text-ink">{formatDate(props.doc.publishAt, props.settings)}</strong>
+                  </p>
                   <Button
                     type="submit"
                     form={props.formId}
                     name="_then"
-                    value="schedule"
+                    value="unschedule"
                     variant="secondary"
                     size="sm"
                     class="w-full"
                   >
-                    Schedule
+                    Cancel schedule
                   </Button>
                 </div>
-              </details>
-            )
-          ) : null}
+              ) : (
+                <details class="group border-t border-border pt-3">
+                  <summary class="inline-flex cursor-pointer list-none items-center gap-1 text-sm font-medium text-accent-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                    <DisclosureChevron />
+                    Schedule for later
+                  </summary>
+                  <div class="mt-3 flex flex-col gap-2">
+                    <label for="rm-publish-at" class="text-sm font-medium text-ink-muted">
+                      Publish at
+                    </label>
+                    {/* Not `required`: it belongs to the editor form, and a plain
+                        Save must not demand a date. The server asks for one. */}
+                    <Input id="rm-publish-at" form={props.formId} name="_publish_at" type="datetime-local" size="sm" />
+                    <Button
+                      type="submit"
+                      form={props.formId}
+                      name="_then"
+                      value="schedule"
+                      variant="secondary"
+                      size="sm"
+                      class="w-full"
+                    >
+                      Schedule
+                    </Button>
+                  </div>
+                </details>
+              )
+            ) : null}
 
-          {/* Morph target for the inline save-error fragment (200, #form-result). */}
-          <div id="form-result" class="empty:hidden" />
-        </CardContent>
-      </Card>
+            {/* Morph target for the inline save-error fragment (200, #form-result). */}
+            <div id="form-result" class="empty:hidden" />
+          </CardContent>
+        </Card>
+      </div>
 
       {props.mode === 'create' ? (
         <p class="px-1 text-sm text-ink-muted">

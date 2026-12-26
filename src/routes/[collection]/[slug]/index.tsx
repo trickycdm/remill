@@ -2,7 +2,7 @@ import { createFactory } from 'hono/factory';
 import type { Env } from '@/types';
 import { pathParam } from '@/lib/http';
 import { getDb } from '@/db/client';
-import { anonymousPrincipal, principalFromSession, canAuthorize } from '@/access';
+import { anonymousPrincipal, principalFromSession } from '@/access';
 import { getSessionUser } from '@/lib/auth';
 import {
   getDocument,
@@ -24,13 +24,10 @@ import { DocumentView } from '@/components/document-view';
 import { RetiredPage } from '@/components/retired-page';
 import { Script } from 'vite-ssr-components/hono';
 import { hasAnnotatableFields } from '@/services/comments';
-import { principalPanel } from '@/lib/review-http';
-import { ViewerShell } from '@/components/layouts/viewer-shell';
-import { prepareInlineDocument } from '@/lib/inline/document';
+import { resolvePageView, resolveReview } from '@/lib/page-view';
+import { PageViewer } from '@/components/viewer/page-viewer';
 import { pageOf } from '@/lib/page';
 import { usePagePolicy } from '@/middleware/security-headers';
-import { Button } from '@/components/ui';
-import { PageEditActions, PageEditNotice } from '@/components/viewer/page-edit';
 
 const factory = createFactory<{ Bindings: Env }>();
 
@@ -134,76 +131,42 @@ export const onRequestGet = factory.createHandlers(async (c) => {
 
     // Inline mode (D63): the page renders IN the viewer shell — the document's
     // own head (title, OG, canonical) on the shell, its body in place. In
-    // preview, `?review=1` adds the principal's review panel — comment cards in a
-    // margin column beside the text on wide screens (D67).
+    // preview the principal gets what the admin viewer offers them: `?edit=1`
+    // (D69) and `?review=1`, comment cards in a margin column beside the text
+    // on wide screens (D67).
     if (page) {
       usePagePolicy(c);
       c.header('Cache-Control', 'no-store');
-      const { field } = page;
-      // In-place text editing (D69): preview only, for someone who may update
-      // (a non-auditing probe). It replaces review mode — the two never mix.
-      const here = `${requestUrl.pathname}?preview=1`;
-      const canUpdate =
-        preview &&
-        (await canAuthorize(
-          db,
-          principal,
-          'update',
-          { collection, documentId: doc.id, status: doc.status, createdBy: doc.createdBy ?? undefined },
-          now,
-        ));
-      const editing = canUpdate && c.req.query('edit') != null;
-      const reviewing = preview && !editing && c.req.query('review') != null;
-      let panel: unknown = null;
-      if (reviewing) {
-        try {
-          panel = await principalPanel(db, principal, collection, doc.id, now);
-        } catch (e) {
-          if (!(e instanceof ForbiddenError)) throw e;
-        }
-      }
-      const canReview =
-        preview &&
-        !editing &&
-        (panel !== null ||
-          (!reviewing && (await canAuthorize(db, principal, 'comment', { collection, documentId: doc.id }, now))));
+      const view = preview
+        ? await resolvePageView(
+            db,
+            principal,
+            doc,
+            { edit: c.req.query('edit') != null, review: c.req.query('review') != null },
+            now,
+          )
+        : null;
       return c.render(
-        <ViewerShell
+        <PageViewer
           title={titleOf(def, doc)}
-          inline={{ page: prepareInlineDocument(page.html, editing ? { mode: 'edit' } : undefined), field }}
+          page={page}
           home={
             preview
               ? { href: `/admin/c/${collection}`, label: `Back to ${def.name}` }
               : { href: '/', label: `${settings.siteName?.trim() || 'remill'} home` }
           }
           visibility={preview ? effectiveVisibility(def, doc) : undefined}
-          actions={
-            editing ? (
-              <PageEditActions doneHref={here} sourceHref={`/admin/c/${collection}/${doc.id}`} />
-            ) : preview ? (
-              <>
-                {canReview ? (
-                  <Button href={panel ? here : `${here}&review=1`} variant="ghost" size="sm">
-                    {panel ? 'Hide comments' : 'Comments'}
-                  </Button>
-                ) : null}
-                <Button
-                  href={canUpdate ? `${here}&edit=1` : `/admin/c/${collection}/${doc.id}`}
-                  variant="secondary"
-                  size="sm"
-                >
-                  Edit
-                </Button>
-              </>
-            ) : undefined
+          owner={
+            view
+              ? {
+                  view,
+                  revision: doc.revision,
+                  viewHref: `${requestUrl.pathname}?preview=1`,
+                  formHref: `/admin/c/${collection}/${doc.id}`,
+                }
+              : undefined
           }
-          notice={editing ? <PageEditNotice /> : undefined}
-          editing={editing ? { revision: doc.revision, saveUrl: `/admin/c/${collection}/${doc.id}/text` } : undefined}
-          review={panel ? { panel } : undefined}
-        >
-          {panel ? <Script src="/src/client/review.ts" /> : null}
-          {editing ? <Script src="/src/client/page-edit.ts" /> : null}
-        </ViewerShell>,
+        />,
         head,
       );
     }
@@ -231,22 +194,15 @@ export const onRequestGet = factory.createHandlers(async (c) => {
     );
 
     // Review overlay (D55): `?preview=1&review=1` with a session adds the
-    // principal's review panel. A principal who may read but not comment just
-    // gets the plain preview — never an error page.
+    // principal's review panel.
     let reviewPanel: unknown = null;
     let reviewToggle: { href: string; label: string } | undefined;
     if (preview && hasAnnotatableFields(def)) {
       const reviewing = c.req.query('review') != null;
-      if (reviewing) {
-        try {
-          reviewPanel = await principalPanel(db, principal, collection, doc.id, now);
-        } catch (e) {
-          if (!(e instanceof ForbiddenError)) throw e;
-        }
-      }
-      // The owner's way in and out of review mode, offered only to someone who
-      // may comment (a non-auditing probe — this is navigation, not an action).
-      if (reviewPanel || (!reviewing && (await canAuthorize(db, principal, 'comment', { collection, documentId: doc.id }, now)))) {
+      const review = await resolveReview(db, principal, collection, doc.id, reviewing, now);
+      reviewPanel = review.panel;
+      // The owner's way in and out of review mode.
+      if (review.canReview) {
         reviewToggle = reviewPanel
           ? { href: `${requestUrl.pathname}?preview=1`, label: 'Hide comments' }
           : { href: `${requestUrl.pathname}?preview=1&review=1`, label: 'Show comments' };

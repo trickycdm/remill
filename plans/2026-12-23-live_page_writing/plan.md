@@ -120,9 +120,10 @@ run at a time; Playwright only in the foreground and with the owner's approval; 
    applicable, or ported; the `document` profile in `src/lib/anchor/canonical.ts` still covers
    inline. [workstream: A, after 1]
 
-3. **One viewer for both kinds of owner view.** The admin viewer and the public preview each wire
+3. **DONE 2026-12-26.** **One viewer for both kinds of owner view.** The admin viewer and the public preview each wire
    edit mode, review mode and the bar by hand. Extract `resolvePageView(...)` in
-   `src/services/pages/view.ts` (what this person may do, whether they are editing or reviewing, the
+   ~~`src/services/pages/view.ts`~~ `src/lib/page-view.ts` (it returns the rendered panel, like
+   `review-http.tsx` beside it, so it is not a service) (what this person may do, whether they are editing or reviewing, the
    review panel) and `PageViewer` in `src/components/viewer/page-viewer.tsx` (the `ViewerShell` call
    with its actions, notice and scripts). The share-link route uses `PageViewer` with no owner
    actions. ~~`<Script>` tags must stay in the route files: the build only discovers them there.~~ The build
@@ -130,7 +131,7 @@ run at a time; Playwright only in the foreground and with the owner's approval; 
    its scripts. — done when: none of the three routes builds `ViewerShell` props itself; `inline-pages.test.ts` and
    `viewer.test.ts` pass. [workstream: A, after 2]
 
-4. **Visual and small fixes.** (a) An inline page's background fills the window, with no pale border
+4. **DONE 2026-12-26.** **Visual and small fixes.** (a) An inline page's background fills the window, with no pale border
    or band below: the viewer's `<main>` is at least as tall as the space under the bar, and takes
    the page's computed background when that is not transparent. (b) Admin tabs get titles: pass
    `{ title }` to `c.render` in every admin route ("Articles · remill", the document's own title on
@@ -265,10 +266,8 @@ PR 3) and `CLAUDE.md`, and runs the full end-to-end suite with the owner's appro
   at once. The writing page leaves room for the first two.
 - Drag-and-drop or pasted image upload: every image needs alt text, which the picker asks for.
 - The rest of the sweep: comments inbox, list of shared links, D1 query limits for heavily shared
-  documents, large imports, audit retention. To be added to `plans/BACKLOG.md` with PR 1.
-- **A chart's own title can blur a comment's position.** On an HTML page the server ignores the text
-  of an SVG `<title>` when it works out where a comment sits, and the browser does not. Older than
-  this work; found on 2026-12-26.
+  documents, large imports, audit retention. In `plans/BACKLOG.md` since PR 1, with three smaller
+  things found while building it.
 - Splitting what remains of `src/client/review.ts`. Look again once the framed half is gone.
 
 ## Revision Log

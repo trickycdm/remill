@@ -98,3 +98,33 @@ export function RestoreForm({
     </form>
   );
 }
+
+/** The strip above a past version: which one it is, and the ways on. */
+export function PastVersionNotice({
+  slug,
+  id,
+  viewing,
+  current,
+}: {
+  slug: string;
+  id: string;
+  viewing: number;
+  current: number;
+}): JSX.Element {
+  return (
+    <div
+      role="status"
+      class="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border bg-warning-soft px-4 py-2 text-sm text-warning"
+    >
+      <span>
+        Version {viewing} of {current}. This is not the current page.
+      </span>
+      <span class="flex items-center gap-2">
+        <Button href={`/admin/c/${slug}/${id}/view`} variant="ghost" size="sm">
+          Back to current
+        </Button>
+        <RestoreForm slug={slug} id={id} revision={viewing} variant="secondary" />
+      </span>
+    </div>
+  );
+}

@@ -23,3 +23,6 @@
 | 2026-12-26 08:33 | Step 1 done | `pageOf` (`src/lib/page.ts`) decides raw, inline, retired or none for all three routes; a stored `frame` collection shows a notice and none of its HTML (tested on each surface) |
 | 2026-12-26 08:40 | Step 2 done | Frame code, route, bridge, policy, CSS and the `esbuild` dependency removed; `review.ts` 1334 → 1055 lines. The builder makes a stored `frame` collection choose a mode, so saving it cannot silently run that HTML. 477 tests in the touched areas and a production build pass |
 | 2026-12-26 08:41 | Tests ported | `e2e/inline-viewer.spec.ts` (5 tests) replaces the two framed specs. Not run yet: waiting for the owner's approval of a browser run |
+| 2026-12-26 08:50 | Step 3 done | `resolvePageView` + `PageViewer` behind all three routes. One deliberate change: the public preview no longer offers Edit to someone who may not update |
+| 2026-12-26 08:58 | Step 4a, 4c done | Checked in a browser, light and dark: a page's background fills the window (it had a white border and a band below); sections fade out under the sticky Save card instead of showing through around it. The removed-mode notice also checked on two real `frame` collections left by old test runs |
+| 2026-12-26 08:58 | Docs | D73; SECURITY_STANDARDS §7 and §8, ACCESS_CONTROL, SCHEMA_ENGINE, API_AND_MCP, DESIGN_SYSTEM, `CLAUDE.md`, `BACKLOG.md` |

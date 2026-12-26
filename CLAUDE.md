@@ -140,8 +140,7 @@ rendered public pages + share links.)
 > **D67–D68 built 2026-12-06** (plan: [`plans/2026-12-06-review_margin_comments_agent_requests/`](plans/2026-12-06-review_margin_comments_agent_requests/)):
 > **review comments beside the text** (D67) — at ≥1024px open threads are compact cards in a column
 > beside the text, each level with its passage, stacked by the pure `stackCards`
-> (`src/lib/review-layout.ts`); below that, gutter markers and a bottom sheet; framed pages get the
-> same layouts through a `positions` message from the frame bridge. The server still renders one
+> (`src/lib/review-layout.ts`); below that, gutter markers and a bottom sheet. The server still renders one
 > panel; the `src/client/review.ts` island picks the layout with body classes (`rm-review-margin`,
 > `rm-review-sheet`, `rm-review-list`) that survive the morph, and the layout CSS is unlayered.
 > **Asking an agent** (D68) — a signed-in person with `update` can ask an agent to handle a thread
@@ -178,6 +177,10 @@ rendered public pages + share links.)
 > (`_then`), and `updateDocument` takes `lifecycle` so fields and status are one revision; the
 > `src/client/unsaved-changes.ts` island guards unsaved edits; an emptied optional field clears
 > (`null` over REST/MCP); restore replaces instead of merging; search covers the built-in `pages`.
+> **D73 built 2026-12-26** (same plan, PR 1): **no sandboxed `frame` mode, one page path** —
+> `pageOf` (`src/lib/page.ts`) decides raw / inline / retired for the public, share-link and admin
+> routes, `resolvePageView` + `PageViewer` compose the viewer for all three, and a collection still
+> stored as `frame` shows a notice and none of its html until someone picks another mode.
 > The plan's Deferred/Tier-4 list records
 > what was consciously not built. Each steering doc carries its own STATUS header; the worklogs
 > have the step-by-step record.
@@ -220,9 +223,8 @@ no deploy. This is the constitution: [`steering/SCHEMA_ENGINE.md`](steering/SCHE
   Any HTTP client ─▶ /api/**     JSON REST (bearer tokens)
   AI agents ───────▶ /mcp        MCP server (streamable-HTTP JSON-RPC, D18)
   Media consumers ─▶ /media/:id  R2 streaming (range requests)
-  Public ──────────▶ /:c/:slug   Rendered pages (template or shell or raw HTML, D27/D41; or the viewer shell around the page — inline, D63, or a sandboxed frame, D60), unlisted via /:c/doc_… (D50) + /:c index pages (D42) + /s/:token share links (anonymous, optionally password-locked, D51; `?preview=1` + session = draft preview, D49)
+  Public ──────────▶ /:c/:slug   Rendered pages (template or shell or raw HTML, D27/D41; or the viewer shell around the page — inline, D63), unlisted via /:c/doc_… (D50) + /:c index pages (D42) + /s/:token share links (anonymous, optionally password-locked, D51; `?preview=1` + session = draft preview, D49)
                      /api/pages  ·  MCP publish_page   Publish a standalone HTML page in one call (D62) → the built-in `pages` collection, shown inline in the viewer (D63)
-                     /frame/:ticket   Framed-page CONTENT (D60): the author's html for the viewer shell's sandboxed iframe — cookieless, ticketed, own CSP
                      / · /rss.xml · /sitemap.xml · /robots.txt   Discovery pack (D35, anonymous gated reads)
   Cron triggers ────▶ scheduled() → src/jobs/ → Services (D29: purges · D32: publish drain as the system actor)
 
@@ -252,10 +254,8 @@ no deploy. This is the constitution: [`steering/SCHEMA_ENGINE.md`](steering/SCHE
   (graph edges and backlinks) and `html.tsx` (D25 trusted raw HTML; powers `renderMode: 'raw'`
   pages, D27, `renderMode: 'inline'` pages, D63 — rendered in place: `src/lib/inline/` holds the
   document preparation, CSS scoping and page policy, plus the in-place editing rules (D69:
-  `page-parser.ts`, `editable.ts`, `replacement.ts`, `edit-markup.ts`), `InlinePage` the wrapper — and
-  `renderMode: 'frame'` pages, D60 — the sandboxed viewer: `src/lib/frame/` holds the policy,
-  ticket and document preparation, `src/services/frame/` the ticketed read; `ViewerShell` is the
-  chrome for both). The most important interface in the codebase (SCHEMA_ENGINE.md).
+  `page-parser.ts`, `editable.ts`, `replacement.ts`, `edit-markup.ts`), `InlinePage` the wrapper, `PageViewer` the
+  viewer around it on every surface; `src/lib/page.ts` decides how a document is shown, D73). The most important interface in the codebase (SCHEMA_ENGINE.md).
 - **Templates** `src/templates/` — the render-template registry (the code side of the public
   reading surface); a collection selects a template by name via its `template` key (D41) and can
   pin slots explicitly via `bind` ({title/hero/lead}→field key — the escape hatch convention falls

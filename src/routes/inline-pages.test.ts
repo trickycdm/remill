@@ -226,6 +226,22 @@ describe('inline pages (D63)', () => {
       expect(plain).toContain(`href="/reports/${docId}?preview=1&amp;edit=1"`);
     });
 
+    it('the public preview offers no Edit to someone who may not update', async () => {
+      await access.createUser(
+        db,
+        admin,
+        { name: 'Rae', email: 'rae@remill.test', password: 'remilladmin', role: 'reader' },
+        NOW,
+      );
+      const reader = await login('rae@remill.test', 'remilladmin');
+      const res = await get(`/reports/${docId}?preview=1`, reader);
+      const html = await res.text();
+      expect(res.status).toBe(200);
+      expect(html).toContain('id="marker"');
+      expect(html).not.toContain(`href="/admin/c/reports/${docId}"`);
+      expect(html).not.toContain('edit=1');
+    });
+
     it('?edit=1 without ?preview=1 changes nothing, and anonymous preview still goes to login', async () => {
       const signedIn = await (await get(`/reports/${docId}?edit=1`, cookie)).text();
       expect(signedIn).not.toContain('data-rm-editing');
