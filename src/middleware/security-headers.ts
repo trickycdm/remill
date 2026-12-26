@@ -12,10 +12,6 @@
  *    resources an inline page may load (`@/lib/inline/policy`). The route
  *    opts in with `usePagePolicy(c)`; the headers are applied after the
  *    handler runs, so the choice can depend on what it rendered.
- *  - The FRAME surface (/frame/:ticket, D60) gets its own policy from
- *    `@/lib/frame/policy`: the author's document is sandboxed into an opaque
- *    origin and may be framed by remill's own shell — the ONE response family
- *    without `X-Frame-Options: DENY` / `frame-ancestors 'none'`.
  *
  * The CSP keeps the admin working: Datastar is vendored same-origin (`'self'`)
  * and compiles its `data-*` expressions with the `Function` constructor, so
@@ -35,7 +31,6 @@ import type { MiddlewareHandler } from 'hono';
 import type { Env } from '@/types';
 import { getDb } from '@/db/client';
 import { getSettings } from '@/services/settings';
-import { frameResponseHeaders } from '@/lib/frame/policy';
 import { PAGE_CSP_SOURCES } from '@/lib/inline/policy';
 import type { Context } from 'hono';
 
@@ -50,9 +45,6 @@ declare module 'hono' {
 export function usePagePolicy(c: Context): void {
   c.set('pagePolicy', true);
 }
-
-/** The framed-content prefix (D60). Checked BEFORE the protected/public split. */
-export const FRAME_PREFIX = '/frame/';
 
 const PROTECTED_PREFIXES = ['/admin', '/api', '/mcp', '/auth', '/media', '/oauth'] as const;
 
@@ -98,24 +90,13 @@ const publicCdn = policy({ scriptSrc: CDN_SCRIPT_HOSTS });
 const page = policy(PAGE_CSP_SOURCES);
 const noop = async () => {};
 
-/** The frame policy: set on the way out so it also covers the refusal document.
- *  Keyed to the REQUEST origin — never the admin-editable site URL. */
-const frame: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
-  await next();
-  for (const [name, value] of Object.entries(frameResponseHeaders(new URL(c.req.url).origin))) {
-    c.res.headers.set(name, value);
-  }
-};
-
-/** One dispatcher for every route: the frame policy on framed content; the
- *  page policy on an inline page; strict on protected prefixes; on public
- *  paths, one settings PK read decides strict vs CDN-widened. Each policy
- *  sets its headers on the way out, so it runs after the handler (with a
+/** One dispatcher for every route: the page policy on an inline page; strict
+ *  on protected prefixes; on public paths, one settings PK read decides strict
+ *  vs CDN-widened. Each policy sets its headers on the way out, so it runs after the handler (with a
  *  no-op `next`) and the handler's `usePagePolicy` can choose it. */
 export function securityHeaders(): MiddlewareHandler<{ Bindings: Env }> {
   return async (c, next) => {
     const p = c.req.path;
-    if (p.startsWith(FRAME_PREFIX)) return frame(c, next);
     const isProtected = PROTECTED_PREFIXES.some((x) => p === x || p.startsWith(`${x}/`));
     const settings = isProtected ? null : await getSettings(getDb(c.env.DB));
     await next();

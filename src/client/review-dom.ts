@@ -1,8 +1,7 @@
 /**
- * Canonical-text plumbing over a live DOM (D55) — shared by the review island
- * (annotating fields in its own document) and the frame bridge (annotating the
- * author's document inside the sandboxed frame, D60). Mirrors the server rules
- * in src/lib/anchor/text.ts so a character offset means the same on both sides.
+ * Canonical-text plumbing over a live DOM (D55) for the review island, which
+ * annotates the fields in its own page. Mirrors the server rules in
+ * src/lib/anchor/text.ts so a character offset means the same on both sides.
  *
  * Excluded from the server tsconfig — runs in the browser.
  */
@@ -14,6 +13,18 @@ export interface TextMap {
   /** For each canonical character: the text node and offset it came from. */
   readonly pos: readonly (readonly [Text, number])[];
 }
+
+/** One open thread's anchor, as read off its card. */
+export type Thread = { readonly id: string; readonly field: string } & (
+  | {
+      readonly kind: 'text';
+      readonly quote: string;
+      readonly prefix: string;
+      readonly suffix: string;
+      readonly start: number;
+    }
+  | { readonly kind: 'block'; readonly block: string }
+);
 
 const WS = /\s/;
 

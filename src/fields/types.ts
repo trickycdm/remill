@@ -77,13 +77,11 @@ export interface CollectionDefinition {
    *  (branded PublicShell). 'raw' = the collection's FIRST `html` field IS the
    *  page — returned as a full standalone document (no shell, no design-system
    *  CSS); requires at least one html field; an empty value falls back to the
-   *  shell so a published page is never blank. 'frame' (D60) = the same first
-   *  `html` field, shown in a sandboxed iframe inside the viewer shell — on the
-   *  public, share-link AND admin surfaces — so the author's scripts never run
-   *  on remill's own origin. 'inline' (D63) = the same first `html` field,
-   *  rendered IN PLACE inside the viewer shell (no iframe): styles scoped to
-   *  the page, scripts run on remill's origin as the viewer — the trusted
-   *  single-author model (D25). */
+   *  shell so a published page is never blank. 'inline' (D63) = the same first `html` field,
+   *  rendered IN PLACE inside the viewer shell: styles scoped to the page,
+   *  scripts run on remill's origin as the viewer — the trusted single-author
+   *  model (D25). 'frame' is retired: stored rows may still hold it, it is
+   *  never accepted on write, and `pageOf` shows it as a notice. */
   readonly renderMode?: 'shell' | 'raw' | 'frame' | 'inline';
   /** Selects a reading TEMPLATE from the registry (src/templates/) for the public
    *  page — the code side of the render surface (templates are code; this key is

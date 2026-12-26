@@ -28,7 +28,7 @@ import {
 } from '@/services/access';
 import { BadRequestError, ForbiddenError, InputValidationError, type AppError } from '@/lib/errors';
 import { mintApiShareLink } from '@/services/sharing';
-import { publishPage, isPageMode } from '@/services/pages';
+import { publishPage } from '@/services/pages';
 import { PAGES_COLLECTION } from '@/config/constants';
 import { listCollections, getCollection } from '@/services/collections';
 import { listTemplates } from '@/templates/registry';
@@ -464,10 +464,10 @@ export async function buildToolsForPrincipal(
   }
 
   // Pages (D62): publish a standalone HTML page in ONE call — the built-in
-  // `pages` collection in the viewer (inline D63, or framed D60). Static sugar over create/update +
+  // `pages` collection in the viewer (D63). Static sugar over create/update +
   // share_link for that collection (services/pages).
   const pagesDef = collections.find(
-    (d) => d.slug === PAGES_COLLECTION && isPageMode(d.renderMode) && d.fields.some((f) => f.type === 'html'),
+    (d) => d.slug === PAGES_COLLECTION && d.renderMode === 'inline' && d.fields.some((f) => f.type === 'html'),
   );
   if (
     pagesDef &&
@@ -478,16 +478,11 @@ export async function buildToolsForPrincipal(
       description:
         'Publish a standalone HTML page and get its URL — the way to share a report, chart, dashboard or any ' +
         'self-contained document. Pass the COMPLETE HTML document (doctype, head, body, your own CSS and JS inline). ' +
-        (pagesDef.renderMode === 'inline'
-          ? 'It renders inside a viewer with sharing, comments and version history. ' +
-            "Your <style> applies only to your page (body/html/:root rules target the page). Inline scripts run; " +
-            'scripts/styles may also load from cdnjs.cloudflare.com, cdn.jsdelivr.net and unpkg.com (and ' +
-            '/vendor/chart.umd.js on this site); Google Fonts and https images load; network calls to other sites ' +
-            'do NOT work — embed the data in the page. '
-          : 'It renders in a sandboxed frame inside a viewer with sharing, comments and version history. ' +
-            'In the frame: inline scripts and styles run; scripts/styles may also load from cdnjs.cloudflare.com, ' +
-            'cdn.jsdelivr.net and unpkg.com (and /vendor/chart.umd.js on this site); Google Fonts and https images load; ' +
-            'network calls (fetch/XHR) and localStorage/cookies do NOT work — embed the data in the page. ') +
+        'It renders inside a viewer with sharing, comments and version history. ' +
+        "Your <style> applies only to your page (body/html/:root rules target the page). Inline scripts run; " +
+        'scripts/styles may also load from cdnjs.cloudflare.com, cdn.jsdelivr.net and unpkg.com (and ' +
+        '/vendor/chart.umd.js on this site); Google Fonts and https images load; network calls to other sites ' +
+        'do NOT work — embed the data in the page. ' +
         'Pages are private: `url` opens for signed-in people who can read it. To hand it to anyone else, pass `share` ' +
         'for a link in the same call (add `share.review` to let them comment). ' +
         'To revise a page, call again with its `id` — the URL and links stay the same and the old version is kept. ' +

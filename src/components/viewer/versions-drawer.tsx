@@ -1,11 +1,11 @@
 /**
- * VersionsDrawer — the framed viewer's history (D60): every saved revision,
- * newest first, each viewable in the frame (`?rev=N`) and restorable. History
+ * VersionsDrawer — the page viewer's history: every saved revision,
+ * newest first, each viewable in place (`?rev=N`) and restorable. History
  * is append-only, so a restore is a NEW save that copies the old content — it
  * never deletes what came after.
  *
  * Rendered only for a principal who may `update`: past revisions can hold text
- * an editor deliberately removed (the frame read enforces the same gate).
+ * an editor deliberately removed (`getRevisionData` enforces the same gate).
  * Restore is a native form post — no Datastar state to carry.
  */
 

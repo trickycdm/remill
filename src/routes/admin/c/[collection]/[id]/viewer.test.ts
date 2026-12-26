@@ -23,12 +23,12 @@ const PAGES: CollectionDefinition = {
     { key: 'title', type: 'text', required: true },
     { key: 'html', type: 'html', required: true },
   ],
-  renderMode: 'frame',
+  renderMode: 'inline',
 };
 
-/** The framed viewer on the admin surface (D60): the view page, and the share,
+/** The viewer on the admin surface (D63): the view page, and the share,
  *  restore and download handlers it drives. */
-describe('admin framed viewer (D60)', () => {
+describe('admin page viewer', () => {
   let db: Database;
   let env: Pick<Env, 'DB' | 'MEDIA' | 'SESSION_SECRET' | 'BASE_URL'>;
   let admin: Principal;
@@ -93,37 +93,34 @@ describe('admin framed viewer (D60)', () => {
 
   const get = (path: string, as = cookie) => app.request(path, { headers: { Cookie: as } }, env);
 
-  it('renders the viewer shell around a ticketed frame — never the html itself', async () => {
+  it('renders the viewer shell around the page, with the owner actions', async () => {
     const html = await (await get(`${base}/view`)).text();
-    expect(html).toMatch(/<iframe[^>]+src="\/frame\/v1\.[^"]+"/);
-    expect(html).toMatch(/sandbox="allow-scripts[^"]*"/);
-    expect(html).not.toContain('allow-same-origin');
-    expect(html).not.toContain('id="marker"');
+    expect(html).toContain('id="marker"');
     // Owner actions.
     expect(html).toContain('id="rm-share"');
     expect(html).toContain('id="rm-versions"');
     expect(html).toContain(`${base}/download`);
   });
 
-  it('?rev=N frames a past revision for an updater, with a restore notice', async () => {
+  it('?rev=N shows a past revision to an updater, with a restore notice', async () => {
     const html = await (await get(`${base}/view?rev=1`)).text();
     expect(html).toContain('Version 1 of 2');
-    const ticket = html.match(/src="\/frame\/(v1\.[^"]+)"/)![1];
-    expect(ticket.split('.')[2]).toBe('1');
+    expect(html).toContain('First');
+    expect(html).not.toContain('Second');
     // Out-of-range or junk falls back to the current page.
     for (const rev of ['9', '-1', 'x', '2']) {
-      expect(await (await get(`${base}/view?rev=${rev}`)).text(), rev).not.toContain(
-        'This is not the current page',
-      );
+      const current = await (await get(`${base}/view?rev=${rev}`)).text();
+      expect(current, rev).not.toContain('This is not the current page');
+      expect(current, rev).toContain('Second');
     }
   });
 
   it('a reader sees the page but no history, sharing or edit affordances', async () => {
     const reader = await login('rae@remill.test', 'password1');
     const html = await (await get(`${base}/view?rev=1`, reader)).text();
-    expect(html).toContain('<iframe');
+    expect(html).toContain('Second');
+    expect(html).not.toContain('First');
     expect(html).not.toContain('Version 1 of 2');
-    expect(html.match(/src="\/frame\/(v1\.[^"]+)"/)![1].split('.')[2]).toBe('0');
     expect(html).not.toContain('id="rm-versions"');
     expect(html).not.toContain('id="rm-share"');
     // …and cannot download history either.
@@ -205,23 +202,21 @@ describe('admin framed viewer (D60)', () => {
 
   it('offers review links only where a comment panel renders', async () => {
     const opts = { secret: env.SESSION_SECRET, baseUrl: 'http://test' };
-    // Framed: the panel sits in the viewer shell beside the frame.
+    // Inline: the panel sits in the viewer shell beside the page.
     expect((await getShareOverview(db, admin, PAGES, docId, opts, NOW)).reviewLinks).toEqual([]);
     expect((await getShareOverview(db, admin, { ...PAGES, renderMode: 'shell' }, docId, opts, NOW)).reviewLinks).toEqual([]);
     // Raw: the author's bare document — nowhere for a panel.
     expect((await getShareOverview(db, admin, { ...PAGES, renderMode: 'raw' }, docId, opts, NOW)).reviewLinks).toBeNull();
   });
 
-  it('?review=1 adds the review panel beside a marked frame — on the current version only', async () => {
+  it('?review=1 adds the review panel — on the current version only', async () => {
     const plain = await (await get(`${base}/view`)).text();
     expect(plain).not.toContain('data-rm-review');
-    expect(plain).not.toContain('data-rm-frame=');
     expect(plain).toContain(`${base}/view?review=1`);
 
     const reviewing = await (await get(`${base}/view?review=1`)).text();
     expect(reviewing).toContain('data-rm-review');
-    expect(reviewing).toMatch(/<iframe[^>]+data-rm-frame[^>]+data-rm-field="html"/);
-    expect(reviewing).toContain('rm-viewer-review');
+    expect(reviewing).toContain('data-rm-field="html"');
 
     const past = await (await get(`${base}/view?rev=1&review=1`)).text();
     expect(past).toContain('Version 1 of 2');

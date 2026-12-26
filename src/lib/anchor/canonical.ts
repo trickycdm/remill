@@ -14,6 +14,7 @@
 import { Parser } from 'htmlparser2';
 import { renderMarkdown } from '@/lib/markdown';
 import type { CollectionDefinition } from '@/fields/types';
+import { pageFieldOf } from '@/lib/page';
 import { SKIPPED_TAGS, createTextFolder } from './text';
 
 export interface CanonicalBlock {
@@ -37,16 +38,15 @@ export function hasAnnotatableFields(def: CollectionDefinition): boolean {
   return def.fields.some((f) => ANNOTATABLE_FIELD_TYPES.has(f.type));
 }
 
-/** Tags skipped in the `document` profile, on top of SKIPPED_TAGS. A framed
- *  page (D60) is a whole document: its `<title>` is head text, not prose, and
- *  the frame bridge — which walks the live document — skips it too
- *  (src/client/frame-bridge.ts). Keep the two lists identical. */
+/** Tags skipped in the `document` profile, on top of SKIPPED_TAGS. The page is
+ *  a whole document: its `<title>` is head text, not prose, and the browser
+ *  never sees it (`prepareInlineDocument` drops it). */
 const DOCUMENT_SKIPPED_TAGS: ReadonlySet<string> = new Set([...SKIPPED_TAGS, 'title']);
 
 /**
  * `profile` picks what counts as prose: `'field'` (default) for a fragment
  * inlined into a page; `'document'` for a field that IS a standalone document
- * (frame mode). The profiles differ only in skipped tags, so a fragment with
+ * (inline mode). The profiles differ only in skipped tags, so a fragment with
  * no `<title>` reads the same under both.
  */
 export function canonicalFromHtml(html: string, profile: 'field' | 'document' = 'field'): CanonicalField {
@@ -89,17 +89,14 @@ export function canonicalFromHtml(html: string, profile: 'field' | 'document' = 
 }
 
 /** The canonical text of every annotatable field on a document, keyed by field
- *  key. Empty fields are omitted. A frame- or inline-mode collection's page
- *  field (its first `html` field, D60/D63) is read as a whole document. */
+ *  key. Empty fields are omitted. An inline-mode collection's page field (its
+ *  first `html` field, D63) is read as a whole document. */
 export function canonicalDocument(
   def: CollectionDefinition,
   data: Record<string, unknown>,
 ): Map<string, CanonicalField> {
   const out = new Map<string, CanonicalField>();
-  const pageField =
-    def.renderMode === 'frame' || def.renderMode === 'inline'
-      ? def.fields.find((f) => f.type === 'html')?.key
-      : undefined;
+  const pageField = def.renderMode === 'inline' ? pageFieldOf(def) : undefined;
   for (const field of def.fields) {
     if (!ANNOTATABLE_FIELD_TYPES.has(field.type)) continue;
     const raw = data[field.key];

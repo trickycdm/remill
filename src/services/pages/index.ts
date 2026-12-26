@@ -16,9 +16,8 @@ import { PAGES_COLLECTION } from '@/config/constants';
 import { getCollection } from '@/services/collections';
 import { createDocument, updateDocument, parseExpectedRevision } from '@/services/documents';
 import { mintApiShareLink, type ApiShareLink } from '@/services/sharing';
-import { analyzeFramedHtml } from '@/lib/frame/analyze';
 import { analyzePageHtml } from '@/lib/inline/analyze';
-import { pageFieldOf } from '@/lib/page-field';
+import { pageFieldOf } from '@/lib/page';
 import { titleFieldOf } from '@/lib/def-helpers';
 import { InputValidationError, NotFoundError } from '@/lib/errors';
 import type { CollectionDefinition } from '@/fields/types';
@@ -52,16 +51,10 @@ export interface PublishedPage {
 }
 
 /** The built-in pages collection, or null when this install has repurposed or
- *  removed it (a user's own `pages` collection that isn't a page-mode one —
- *  inline, D63, or framed, D60). */
+ *  removed it (a user's own `pages` collection that isn't inline, D63). */
 export async function getPagesCollection(db: Database): Promise<CollectionDefinition | null> {
   const def = await getCollection(db, PAGES_COLLECTION);
-  return def && isPageMode(def.renderMode) && pageFieldOf(def) && titleFieldOf(def) ? def : null;
-}
-
-/** The render modes in which the page field IS a page the viewer shows. */
-export function isPageMode(mode: CollectionDefinition['renderMode']): boolean {
-  return mode === 'inline' || mode === 'frame';
+  return def && def.renderMode === 'inline' && pageFieldOf(def) && titleFieldOf(def) ? def : null;
 }
 
 const optionalText = (v: unknown): string | undefined =>
@@ -88,7 +81,7 @@ export async function publishPage(
   if (input.id !== undefined && typeof input.id !== 'string') {
     throw new InputValidationError([{ path: 'id', message: 'id must be a page id.' }]);
   }
-  const report = def.renderMode === 'inline' ? analyzePageHtml(input.html) : analyzeFramedHtml(input.html);
+  const report = analyzePageHtml(input.html);
   const title = optionalText(input.title);
 
   // Only what the caller sent (and the collection declares): an update is a

@@ -1,7 +1,7 @@
 /**
  * Inline-page preparation (D63). In `renderMode: 'inline'` the collection's
  * FIRST `html` field is a whole document the author owns, rendered INSIDE
- * remill's own page — no iframe — so the review overlay works on it directly
+ * remill's own page, so the review overlay works on it directly
  * and its scripts run on remill's origin (trusted single author, D25/D63).
  *
  * `prepareInlineDocument` turns that document into the contents of one
@@ -23,25 +23,10 @@
  * runner alike).
  */
 
-import type { CollectionDefinition } from '@/fields/types';
-import { pageFieldOf } from '@/lib/page-field';
 import { scopeCss } from './css';
 import { editableRanges } from './editable';
 import { SRC_ATTR, SUM_ATTR, escapeAttr, formatSrc, isHandlerAttribute, type EditableRange } from './edit-markup';
 import { parsePage } from './page-parser';
-
-/** The inline page's html, or null when the collection isn't inline-mode or
- *  the value is empty — callers fall back to the shell render so a page is
- *  never blank (the same contract as `rawPageHtml`/`framePageHtml`). */
-export function inlinePageHtml(
-  def: CollectionDefinition,
-  data: Record<string, unknown>,
-): string | null {
-  if (def.renderMode !== 'inline') return null;
-  const key = pageFieldOf(def);
-  const page = key ? data[key] : undefined;
-  return typeof page === 'string' && page.trim() ? page : null;
-}
 
 /** Attributes the document's `<html>`/`<body>` carried that still mean
  *  something on the wrapper that stands in for them. */

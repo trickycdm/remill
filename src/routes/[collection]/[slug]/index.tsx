@@ -20,15 +20,14 @@ import { resolveTemplate } from '@/templates/registry';
 import { NotFoundError, ForbiddenError } from '@/lib/errors';
 import { nowIso } from '@/lib/now';
 import { PublicShell, PublicNotFound } from '@/components/layouts/public-shell';
-import { DocumentView, rawPageHtml } from '@/components/document-view';
+import { DocumentView } from '@/components/document-view';
+import { RetiredPage } from '@/components/retired-page';
 import { Script } from 'vite-ssr-components/hono';
 import { hasAnnotatableFields } from '@/services/comments';
 import { principalPanel } from '@/lib/review-http';
 import { ViewerShell } from '@/components/layouts/viewer-shell';
-import { framePageHtml } from '@/lib/frame/document';
-import { mintFrameSrc } from '@/services/frame';
-import { inlinePageHtml, prepareInlineDocument } from '@/lib/inline/document';
-import { pageFieldOf } from '@/lib/page-field';
+import { prepareInlineDocument } from '@/lib/inline/document';
+import { pageOf } from '@/lib/page';
 import { usePagePolicy } from '@/middleware/security-headers';
 import { Button } from '@/components/ui';
 import { PageEditActions, PageEditNotice } from '@/components/viewer/page-edit';
@@ -90,12 +89,20 @@ export const onRequestGet = factory.createHandlers(async (c) => {
     // Raw mode (D27): the html field IS the page — a full standalone document,
     // bypassing RootLayout/PublicShell. authorize already gated above; the
     // security headers middleware still applies.
-    const raw = rawPageHtml(def, doc);
-    if (raw !== null) return c.html(raw);
-    const inlineHtml = inlinePageHtml(def, doc.data);
-    const framed = inlineHtml === null && framePageHtml(def, doc.data) !== null;
-    const backlinks =
-      framed || inlineHtml !== null ? [] : await getBacklinks(db, principal, collection, doc.id, now);
+    const page = pageOf(def, doc.data);
+    if (page?.kind === 'raw') return c.html(page.html);
+    // A removed display mode: the notice, with a head that takes nothing from
+    // the page's own text (`buildDocumentHead`'s description would).
+    if (page?.kind === 'retired') {
+      const title = titleOf(def, doc);
+      return c.render(
+        <PublicShell settings={settings}>
+          <RetiredPage title={title} />
+        </PublicShell>,
+        { title, noindex: true },
+      );
+    }
+    const backlinks = page ? [] : await getBacklinks(db, principal, collection, doc.id, now);
 
     // Per-page head (D36): full title composed HERE (the layout does no DB
     // reads); canonical is the slug-or-id public URL; og:image resolves from
@@ -129,10 +136,10 @@ export const onRequestGet = factory.createHandlers(async (c) => {
     // own head (title, OG, canonical) on the shell, its body in place. In
     // preview, `?review=1` adds the principal's review panel — comment cards in a
     // margin column beside the text on wide screens (D67).
-    if (inlineHtml !== null) {
+    if (page) {
       usePagePolicy(c);
       c.header('Cache-Control', 'no-store');
-      const field = pageFieldOf(def) ?? '';
+      const { field } = page;
       // In-place text editing (D69): preview only, for someone who may update
       // (a non-auditing probe). It replaces review mode — the two never mix.
       const here = `${requestUrl.pathname}?preview=1`;
@@ -163,7 +170,7 @@ export const onRequestGet = factory.createHandlers(async (c) => {
       return c.render(
         <ViewerShell
           title={titleOf(def, doc)}
-          inline={{ page: prepareInlineDocument(inlineHtml, editing ? { mode: 'edit' } : undefined), field }}
+          inline={{ page: prepareInlineDocument(page.html, editing ? { mode: 'edit' } : undefined), field }}
           home={
             preview
               ? { href: `/admin/c/${collection}`, label: `Back to ${def.name}` }
@@ -192,40 +199,11 @@ export const onRequestGet = factory.createHandlers(async (c) => {
           }
           notice={editing ? <PageEditNotice /> : undefined}
           editing={editing ? { revision: doc.revision, saveUrl: `/admin/c/${collection}/${doc.id}/text` } : undefined}
-          review={panel ? { panel, field } : undefined}
+          review={panel ? { panel } : undefined}
         >
           {panel ? <Script src="/src/client/review.ts" /> : null}
           {editing ? <Script src="/src/client/page-edit.ts" /> : null}
         </ViewerShell>,
-        head,
-      );
-    }
-
-    // Frame mode (D60): the page renders in the viewer shell's sandboxed
-    // iframe, with the document's own head (title, OG, canonical) on the shell.
-    // The ticket names the SAME principal this request read with — anonymous,
-    // or the session user in preview — so the content read re-checks it. Never
-    // cacheable: the ticket is short-lived.
-    if (framed) {
-      c.header('Cache-Control', 'no-store');
-      return c.render(
-        <ViewerShell
-          title={titleOf(def, doc)}
-          frameSrc={await mintFrameSrc(c.env.SESSION_SECRET, principal, doc.id, now)}
-          home={
-            preview
-              ? { href: `/admin/c/${collection}`, label: `Back to ${def.name}` }
-              : { href: '/', label: `${settings.siteName?.trim() || 'remill'} home` }
-          }
-          visibility={preview ? effectiveVisibility(def, doc) : undefined}
-          actions={
-            preview ? (
-              <Button href={`/admin/c/${collection}/${doc.id}`} variant="secondary" size="sm">
-                Edit
-              </Button>
-            ) : undefined
-          }
-        />,
         head,
       );
     }

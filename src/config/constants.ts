@@ -24,8 +24,9 @@ export const PAGES_COLLECTION = 'pages';
  *  segments — a collection named one of these would be shadowed by them on the
  *  public `/:collection/:slug` surface. (`media`/`settings` need no entry: the
  *  seeded collections already hold those slugs, so the uniqueness check covers
- *  them.) `s` is the share-link namespace (C3); `frame` serves framed-page
- *  content (D60); `assets`/`src`/`vendor` are build/static paths. */
+ *  them.) `s` is the share-link namespace (C3); `frame` served framed
+ *  pages (removed; kept so no collection takes over old links);
+ *  `assets`/`src`/`vendor` are build/static paths. */
 export const RESERVED_COLLECTION_SLUGS = ['admin', 'api', 'assets', 'auth', 'frame', 'mcp', 's', 'src', 'vendor'] as const;
 
 /** Rough chars-per-token heuristic for text-render budgets (D47) — an

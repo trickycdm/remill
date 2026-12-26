@@ -1,9 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { scopeCss, rewriteSelector, PAGE_BASE_CSS } from './css';
-import { prepareInlineDocument, inlinePageHtml } from './document';
+import { prepareInlineDocument } from './document';
 import { analyzePageHtml } from './analyze';
 import { pageAllows } from './policy';
-import type { CollectionDefinition } from '@/fields/types';
 
 describe('rewriteSelector — document selectors target the page wrapper (D63)', () => {
   it.each([
@@ -260,23 +259,6 @@ describe('prepareInlineDocument — edit mode (D69)', () => {
       { mode: 'edit' },
     );
     expect(html).toMatch(/^<div><img src="a.png" alt=""><\/div><p data-rm-src="\d+:\d+" data-rm-sum="[0-9a-f]{8}">Real<\/p>$/);
-  });
-});
-
-describe('inlinePageHtml', () => {
-  const def = (renderMode: CollectionDefinition['renderMode']) =>
-    ({
-      slug: 'pages',
-      name: 'Pages',
-      shape: 'collection',
-      fields: [{ key: 'title', type: 'text' }, { key: 'html', type: 'html' }],
-      renderMode,
-    }) as CollectionDefinition;
-
-  it('returns the page field in inline mode only', () => {
-    expect(inlinePageHtml(def('inline'), { html: '<p>x</p>' })).toBe('<p>x</p>');
-    expect(inlinePageHtml(def('frame'), { html: '<p>x</p>' })).toBeNull();
-    expect(inlinePageHtml(def('inline'), { html: '   ' })).toBeNull();
   });
 });
 

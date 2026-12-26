@@ -1,6 +1,6 @@
 # A writing page for documents, and a smaller HTML page system
 
-**Status: RE-PLANNED — 2026-12-23** · step 0 (stop losing work, D72) shipped in v1.23.0 · steps 1–12 not started, awaiting approval
+**Status: RE-PLANNED — 2026-12-23** · step 0 (stop losing work, D72) shipped in v1.23.0 · PR 1 (steps 1–4) in progress since 2026-12-26
 
 ## Bottom line
 
@@ -89,7 +89,7 @@ run at a time; Playwright only in the foreground and with the owner's approval; 
 
 ### PR 1 — a smaller HTML page system
 
-1. **One resolver for "how is this document shown".** Create `src/lib/page.ts` exporting
+1. **DONE 2026-12-26.** **One resolver for "how is this document shown".** Create `src/lib/page.ts` exporting
    `pageOf(def, data): { kind: 'raw' | 'inline'; html: string; field: string } | { kind: 'retired' } | null`:
    `raw`/`inline` when the page field has content, `retired` when the stored mode is `frame`, `null`
    otherwise (including a blank page field, which falls back to the ordinary document view as now).
@@ -98,11 +98,13 @@ run at a time; Playwright only in the foreground and with the owner's approval; 
    that has been removed. Choose another in its settings.") and never the HTML. — files:
    `src/lib/page.ts`, `src/lib/page.test.ts`, `src/components/document-view.tsx`,
    `src/lib/inline/document.ts`, the three routes, `src/routes/admin/c/[collection]/[id]/download.tsx`
+   (2026-12-26: `download.tsx` keeps `pageFieldOf`, now in `src/lib/page.ts`: a file download never
+   renders, and it is how an owner gets a retired page back out)
    — done when: unit tests cover each kind; a route test on each of the three surfaces proves a
    `frame` collection returns the notice and not a marker string from its HTML; existing raw and
    inline tests pass unchanged. [workstream: A]
 
-2. **Remove frame mode.** Delete `src/lib/frame/`, `src/services/frame/`, `src/routes/frame/`,
+2. **DONE 2026-12-26.** **Remove frame mode.** Delete `src/lib/frame/`, `src/services/frame/`, `src/routes/frame/`,
    `src/client/frame-bridge.ts`, `e2e/framed-pages.spec.ts`, `e2e/framed-review.spec.ts`, and the
    bridge bundling in `vite.config.ts` and `src/custom.d.ts`. In `src/client/review.ts` remove
    `frameDocument`, the message types and every `framed`/`iframe` branch, and move the still-needed
@@ -123,8 +125,9 @@ run at a time; Playwright only in the foreground and with the owner's approval; 
    `src/services/pages/view.ts` (what this person may do, whether they are editing or reviewing, the
    review panel) and `PageViewer` in `src/components/viewer/page-viewer.tsx` (the `ViewerShell` call
    with its actions, notice and scripts). The share-link route uses `PageViewer` with no owner
-   actions. `<Script>` tags must stay in the route files: the build only discovers them there. —
-   done when: none of the three routes builds `ViewerShell` props itself; `inline-pages.test.ts` and
+   actions. ~~`<Script>` tags must stay in the route files: the build only discovers them there.~~ The build
+   scans `src/components/**` too (`vite.config.ts`; `GraphPanel` relies on it), so `PageViewer` owns
+   its scripts. — done when: none of the three routes builds `ViewerShell` props itself; `inline-pages.test.ts` and
    `viewer.test.ts` pass. [workstream: A, after 2]
 
 4. **Visual and small fixes.** (a) An inline page's background fills the window, with no pale border
@@ -228,13 +231,14 @@ PR 3) and `CLAUDE.md`, and runs the full end-to-end suite with the owner's appro
 
 ## Risks & open questions
 
-**For the owner, at approval**
+**For the owner**
 
-1. **Remove the sandboxed mode for good?** Recommended. It is the only way to show HTML from someone
+1. **DECIDED 2026-12-26: remove it.** Only the owner publishes on this install, and they want HTML
+   pages unrestricted in look, feel and functionality. ~~Remove the sandboxed mode for good?~~ It is the only way to show HTML from someone
    you do not trust without it running as you. Nothing uses it, and only trusted accounts can write
    pages today. Git keeps it if that changes.
-2. **Published documents: an Update button, not live autosave?** Recommended, as above.
-3. **Keep click-to-fix on HTML pages?** Recommended: it works and needs no further effort. Removing
+2. **Open, needed before PR 2.** **Published documents: an Update button, not live autosave?** Recommended, as above.
+3. **DECIDED 2026-12-26: keep it.** ~~Keep click-to-fix on HTML pages?~~ Recommended: it works and needs no further effort. Removing
    it as well would delete roughly another 1,200 lines, and a typo would then mean Edit source or
    asking an agent.
 
@@ -251,16 +255,28 @@ PR 3) and `CLAUDE.md`, and runs the full end-to-end suite with the owner's appro
 
 ## Out of scope
 
+- **Loosening what an HTML page may load.** An inline page can use scripts and styles from three
+  CDNs, Google Fonts and any https image, but not embeds (YouTube, maps), requests to other sites, or
+  video hosted elsewhere (`src/lib/inline/policy.ts`). The owner wants pages unrestricted
+  (2026-12-26), so this is the likely next piece of HTML page work; it is a security-policy change
+  and needs its own decision, not a line in this clean-up.
 - Any richer editing of HTML pages, and changing `misc` or `luupdin-reports` from raw mode.
 - "Ask an agent" on selected text, an agent's edits appearing while you watch, and two people typing
   at once. The writing page leaves room for the first two.
 - Drag-and-drop or pasted image upload: every image needs alt text, which the picker asks for.
 - The rest of the sweep: comments inbox, list of shared links, D1 query limits for heavily shared
   documents, large imports, audit retention. To be added to `plans/BACKLOG.md` with PR 1.
+- **A chart's own title can blur a comment's position.** On an HTML page the server ignores the text
+  of an SVG `<title>` when it works out where a comment sits, and the browser does not. Older than
+  this work; found on 2026-12-26.
 - Splitting what remains of `src/client/review.ts`. Look again once the framed half is gone.
 
 ## Revision Log
 
+- 2026-12-26: Questions 1 and 3 decided by the owner. Three small corrections while building:
+  `download.tsx` stays off `pageOf`; `PageViewer` may own its `<Script>` tags; an optional JSON body
+  that is malformed or too large is refused instead of read as empty (it made `publish` act on its
+  default).
 - 2026-12-23: Step 0 split out and shipped first (D72), ahead of the editing work.
 - 2026-12-23: **Re-planned.** ~~Type directly into designed HTML pages, with one engine over an HTML
   adapter and a markdown adapter, and an operations endpoint for split, merge, move and insert~~ →

@@ -1710,7 +1710,7 @@ export async function restoreRevision(
 }
 
 /**
- * ONE past revision's data (D60 — the framed viewer's "view this version").
+ * ONE past revision's data (the page viewer's "view this version").
  * Gated on `update`, not `read`: history can hold text an editor deliberately
  * removed, so a reader — or a share link — sees only the current document.
  */

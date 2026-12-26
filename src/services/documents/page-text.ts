@@ -20,7 +20,7 @@ import { editableRanges } from '@/lib/inline/editable';
 import type { EditableRange } from '@/lib/inline/edit-markup';
 import { checkInlineReplacement } from '@/lib/inline/replacement';
 import { InputValidationError } from '@/lib/errors';
-import { pageFieldOf } from '@/lib/page-field';
+import { pageFieldOf } from '@/lib/page';
 import { updateDocument } from './index';
 
 export interface PageTextEdit {

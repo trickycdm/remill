@@ -211,21 +211,6 @@ describe('inline pages (D63)', () => {
       expect(html).toContain('window.ran = 1');
     });
 
-    it('a framed page never enters edit mode', async () => {
-      await collectionsService.createCollection(
-        db,
-        admin,
-        { ...REPORTS, slug: 'framed', name: 'Framed', renderMode: 'frame' },
-        NOW,
-      );
-      const framed = (await docs.createDocument(db, admin, 'framed', { title: 'F', html: PAGE }, NOW)).id;
-      const res = await get(`/admin/c/framed/${framed}/view?edit=1`, cookie);
-      const html = await res.text();
-      expect(res.status).toBe(200);
-      expect(html).toContain('<iframe');
-      expect(html).not.toContain('data-rm-editing');
-    });
-
     it('the public preview edits in place for a signed-in editor, uncached', async () => {
       const res = await get(`/reports/${docId}?preview=1&edit=1`, cookie);
       const html = await res.text();

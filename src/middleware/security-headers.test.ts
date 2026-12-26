@@ -63,32 +63,13 @@ describe('security headers (D27) — per-surface CSP fork + CDN toggle', () => {
     }
   });
 
-  it('framed content (D60) is the ONE surface without frame-ancestors none / XFO DENY', async () => {
-    const res = await app.request('/frame/not-a-ticket', {}, env);
-    const csp = res.headers.get('content-security-policy') ?? '';
-    expect(csp).toContain("frame-ancestors 'self'");
-    expect(csp).toContain('sandbox allow-scripts');
-    expect(csp).not.toContain('allow-same-origin');
-    expect(res.headers.get('x-frame-options')).toBeNull();
-    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
-
-    // Everything else still refuses to be framed — including a path that only
-    // LOOKS like the frame prefix.
-    for (const path of [
-      '/',
-      '/nope/nope',
-      '/s/rms_bogus',
-      '/admin/login',
-      '/api/collections',
-      '/frame',
-      '/framed/x',
-    ]) {
-      const other = await app.request(path, {}, env);
-      expect(other.headers.get('x-frame-options'), path).toBe('DENY');
-      expect(other.headers.get('content-security-policy') ?? '', path).toContain(
-        "frame-ancestors 'none'",
-      );
+  it('no path may be framed: /frame/ is no exception, and is a 404', async () => {
+    for (const path of ['/frame/anything', '/', '/nope/nope', '/s/rms_bogus', '/admin/login', '/api/collections']) {
+      const res = await app.request(path, {}, env);
+      expect(res.headers.get('x-frame-options'), path).toBe('DENY');
+      expect(res.headers.get('content-security-policy') ?? '', path).toContain("frame-ancestors 'none'");
     }
+    expect((await app.request('/frame/anything', {}, env)).status).toBe(404);
   });
 
   it('non-CSP headers ride along on both surfaces', async () => {

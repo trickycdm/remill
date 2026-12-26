@@ -59,13 +59,13 @@ describe('canonical text (D55)', () => {
   });
 });
 
-describe('canonical text — whole documents (D60)', () => {
+describe('canonical text — whole documents', () => {
   const PAGE =
     '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>Head title</title>\n' +
     '<style>p { color: red }</style>\n</head>\n<body>\n<h1>Report</h1>\n<p>Revenue grew 12%.</p>\n' +
     '<figure data-rm-anchor="chart"><img src="/media/a.png"></figure>\n<script>draw()</script>\n</body>\n</html>';
 
-  it("the document profile leaves <title> out — it is head text, and the frame bridge skips it too", () => {
+  it("the document profile leaves <title> out — it is head text, and the rendered page drops it", () => {
     expect(canonicalFromHtml(PAGE, 'document').text).toBe('Report Revenue grew 12%.');
     // The field profile (a fragment inlined into a page) still reads it.
     expect(canonicalFromHtml(PAGE).text).toBe('Head title Report Revenue grew 12%.');
@@ -77,7 +77,7 @@ describe('canonical text — whole documents (D60)', () => {
     expect(canonicalFromHtml(fragment, 'document')).toEqual(canonicalFromHtml(fragment));
   });
 
-  it("canonicalDocument uses the document profile for a frame collection's PAGE field only", () => {
+  it("canonicalDocument uses the document profile for an inline collection's PAGE field only", () => {
     const fields: CollectionDefinition['fields'] = [
       { key: 'title', type: 'text' },
       { key: 'page', type: 'html' },
@@ -86,9 +86,9 @@ describe('canonical text — whole documents (D60)', () => {
     const base = { slug: 'pages', name: 'Pages', shape: 'collection' as const, fields };
     const data = { page: PAGE, appendix: '<title>Kept</title><p>Extra</p>' };
 
-    const framed = canonicalDocument({ ...base, renderMode: 'frame' }, data);
-    expect(framed.get('page')!.text).toBe('Report Revenue grew 12%.');
-    expect(framed.get('appendix')!.text).toBe('KeptExtra');
+    const inline = canonicalDocument({ ...base, renderMode: 'inline' }, data);
+    expect(inline.get('page')!.text).toBe('Report Revenue grew 12%.');
+    expect(inline.get('appendix')!.text).toBe('KeptExtra');
 
     // Shell and raw collections are unchanged: existing anchors must not move.
     for (const renderMode of [undefined, 'shell', 'raw'] as const) {

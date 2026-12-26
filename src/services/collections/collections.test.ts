@@ -114,6 +114,29 @@ describe('collections service — definition validation', () => {
     expect((await svc.getCollection(db, 'shelled'))?.renderMode).toBe('shell');
   });
 
+  it("rejects the removed 'frame' mode on create and update, saying what to choose", async () => {
+    const page = bad({ slug: 'reports', fields: [{ key: 'body', type: 'html' }] });
+    const removed = {
+      details: [{ path: 'renderMode', message: expect.stringContaining("'frame' has been removed. Choose 'inline'") }],
+    };
+    await expect(svc.createCollection(db, admin, { ...page, renderMode: 'frame' }, NOW)).rejects.toMatchObject(removed);
+    await svc.createCollection(db, admin, page, NOW);
+    await expect(svc.updateCollection(db, admin, 'reports', { ...page, renderMode: 'frame' }, NOW)).rejects.toMatchObject(removed);
+  });
+
+  it("a collection already stored as 'frame' loads, lists and can be moved to inline", async () => {
+    const page = bad({ slug: 'reports', fields: [{ key: 'body', type: 'html' }] });
+    await svc.createCollection(db, admin, page, NOW);
+    await db.run(sql`UPDATE collections SET render_mode = 'frame' WHERE slug = 'reports'`);
+
+    const stored = await svc.getCollection(db, 'reports');
+    expect(stored?.renderMode).toBe('frame');
+    expect((await svc.listCollections(db)).map((d) => d.slug)).toContain('reports');
+
+    await svc.updateCollection(db, admin, 'reports', { ...stored!, renderMode: 'inline' }, NOW);
+    expect((await svc.getCollection(db, 'reports'))?.renderMode).toBe('inline');
+  });
+
   it('template must name a registered reading template; round-trips through storage', async () => {
     // A registered key → accepted and survives the DB round-trip.
     await svc.createCollection(db, admin, bad({ slug: 'blog', template: 'article' }), NOW);
