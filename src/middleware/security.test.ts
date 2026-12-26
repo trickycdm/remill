@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { Context } from 'hono';
 import { app } from '@/main';
+import { limiterKV } from '@/test/rate-limit';
 import { createTestD1 } from '@/test/d1';
 import { getDb, type Database } from '@/db/client';
 import * as media from '@/services/media';
@@ -22,19 +23,6 @@ type TestEnv = {
   BASE_URL: string;
   RATE_LIMIT?: KVNamespace;
 };
-
-/** Minimal in-memory KV covering the get/put the limiter uses. */
-function fakeKV(): KVNamespace {
-  const store = new Map<string, string>();
-  return {
-    async get(key: string) {
-      return store.get(key) ?? null;
-    },
-    async put(key: string, value: string) {
-      store.set(key, value);
-    },
-  } as unknown as KVNamespace;
-}
 
 /** Minimal in-memory R2 covering put/get. */
 function fakeR2() {
@@ -99,7 +87,7 @@ describe('security middleware — headers, rate limiting, body cap', () => {
   });
 
   it('SEC-2: over-limit login returns 429 when the KV binding is present', async () => {
-    const withKv: TestEnv = { ...env, RATE_LIMIT: fakeKV() };
+    const withKv: TestEnv = { ...env, RATE_LIMIT: limiterKV() };
     const post = () =>
       app.request(
         '/admin/login',

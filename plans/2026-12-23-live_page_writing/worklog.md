@@ -28,3 +28,7 @@
 | 2026-12-26 08:58 | Docs | D73; SECURITY_STANDARDS §7 and §8, ACCESS_CONTROL, SCHEMA_ENGINE, API_AND_MCP, DESIGN_SYSTEM, `CLAUDE.md`, `BACKLOG.md` |
 | 2026-12-26 09:05 | Reviewed | Code, security and tech-debt reviews: 46 findings, 26 fixed, 5 to the backlog, 15 dropped (`review.md`). The one high: an update that left the mode out turned a stored `frame` collection into an ordinary page |
 | 2026-12-26 09:25 | Browser suite | All 152 tests pass on this build (Chromium 1248, owner approved). First pass: 7 failed and 1 needed its retry, because the local database still held collections, accounts and settings from 23 December; those four spec files pass on a fresh one. Run the suite on a fresh `.wrangler/state/v3/{d1,kv}` |
+| 2026-12-26 10:10 | Decided | Owner: published documents wait for an Update button (question 2); npm downloads for step 5 approved; fix the backlog's security gaps in new pull requests, merge everything, release |
+| 2026-12-26 10:55 | Merged | #68 (steps 1–4, D73), #69 (request limits, grant revocation, caching: D74), #70 (private collections: D75) |
+| 2026-12-26 11:20 | Released | v1.24.0 live on remill.me. The first run stopped on a slow new test (over a thousand requests in one test), the rerun passed; the test is split in #71. Compared before and after: only the expected answers changed |
+| 2026-12-26 11:35 | Step 5 done | Milkdown chosen by the plan's rule. Corpus kept in `editor-corpus/` (38 documents, and 27 harder ones in `extra/`) |
