@@ -223,15 +223,28 @@ describe('transfer (D37)', () => {
     expect(list.rows[0].status).toBe('draft');
   });
 
+  it("an export's header holds the definition as the exporter may see it", async () => {
+    const editor = await makePrincipal(db, NOW, { id: 'prn_editor', role: 'editor' });
+    const headerFor = async (who: Principal) => {
+      const { ndjson } = await exportCollection(db, who, 'posts', NOW);
+      return (parseNdjson(ndjson)[0].value as { collection: Record<string, unknown> }).collection;
+    };
+    expect(await headerFor(admin)).toHaveProperty('workflow');
+    const seen = await headerFor(editor);
+    expect(seen).toMatchObject({ slug: 'posts' });
+    expect(seen).not.toHaveProperty('workflow');
+  });
+
   it('unauthorized import is denied outright (create gate)', async () => {
     const reader = await makePrincipal(db, NOW, { id: 'prn_reader', role: 'reader' });
     const text = toNdjson([
       { kind: 'remill-export', version: 1, exportedAt: NOW, collection: POSTS },
       { kind: 'document', data: { title: 'nope' } },
     ]);
-    const result = await importCollection(db, reader, 'posts', text, NOW);
-    expect(result.created).toBe(0);
-    expect(result.failed).toBe(1); // per-line create deny — reported, not thrown
+    // Before the file is read, on a dry run too.
+    for (const dryRun of [false, true]) {
+      await expect(importCollection(db, reader, 'posts', text, NOW, { dryRun })).rejects.toThrow(ForbiddenError);
+    }
   });
 
   it('snapshot writes per-collection NDJSON + media metadata + manifest under snapshots/<ISO>/', async () => {

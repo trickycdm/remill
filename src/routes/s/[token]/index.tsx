@@ -250,6 +250,7 @@ export const onRequestPost = factory.createHandlers(rateLimit('share-unlock', SH
   const db = getDb(c.env.DB);
   const now = nowIso();
   const token = pathParam(c, 'token');
+  c.header('Cache-Control', 'private, no-store');
   // A SECOND bucket, keyed to the link itself (its hash — never the
   // plaintext) rather than the caller's IP — a distributed guesser working
   // one link from many addresses still trips this one.

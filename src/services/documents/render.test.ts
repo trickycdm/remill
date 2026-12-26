@@ -13,6 +13,7 @@ describe('renderDocumentText (D47) — the one service both doors call', () => {
   let db: Database;
   let admin: Principal;
   let warpId: string;
+  let taskId: string;
 
   beforeEach(async () => {
     db = getDb(createTestD1());
@@ -20,6 +21,7 @@ describe('renderDocumentText (D47) — the one service both doors call', () => {
     admin = await makePrincipal(db, NOW, { id: 'prn_admin', role: 'admin' });
     await collectionsService.installPack(db, admin, 'collab', NOW);
     const task = await createDocument(db, admin, 'tasks', { title: 'T', goal: 'G' }, NOW);
+    taskId = task.id;
     const warp = await createDocument(
       db,
       admin,
@@ -56,12 +58,17 @@ describe('renderDocumentText (D47) — the one service both doors call', () => {
     ).rejects.toThrow(ForbiddenError);
   });
 
-  it('unknown render 422s BEFORE any document read (render names are code metadata)', async () => {
-    // A nonexistent document id: the render-name check fires first, so we get
-    // the 422 with available names, never a 404 existence probe.
+  it('an unknown render is a 422 naming what there is, for someone who can read the document', async () => {
     await expect(
-      renderDocumentText(db, admin, 'warps', 'doc_nope', { render: 'bogus' }, NOW),
+      renderDocumentText(db, admin, 'warps', warpId, { render: 'bogus' }, NOW),
     ).rejects.toThrow(InputValidationError);
+  });
+
+  it('nobody else learns which template the collection uses: a bad name reads as a plain refusal', async () => {
+    const nobody = await makePrincipal(db, NOW, { id: 'prn_nobody' });
+    await expect(
+      renderDocumentText(db, nobody, 'warps', warpId, { render: 'bogus' }, NOW),
+    ).rejects.toThrow(ForbiddenError);
   });
 
   it('a non-positive or fractional budget is the standard 422', async () => {
@@ -74,7 +81,7 @@ describe('renderDocumentText (D47) — the one service both doors call', () => {
 
   it('a collection whose template has no renders refuses loudly', async () => {
     await expect(
-      renderDocumentText(db, admin, 'tasks', 'doc_any', { render: 'reviewer' }, NOW),
+      renderDocumentText(db, admin, 'tasks', taskId, { render: 'reviewer' }, NOW),
     ).rejects.toThrow(InputValidationError);
   });
 });

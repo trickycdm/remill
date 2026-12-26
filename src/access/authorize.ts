@@ -166,7 +166,7 @@ export async function authorize(
   // `share_link` (or any item action) on collection A must not be able to reach a
   // document that actually lives in collection B by naming A in the URL and B's
   // document id (the cross-collection exploit this check closes). A document
-  // found under a DIFFERENT collection is a 404, not a 403 — it writes a deny
+  // found under a DIFFERENT collection is treated as not there — it writes a deny
   // audit row first, so "every allow and every deny is recorded" still holds.
   //
   // A `documentId` with no matching `documents` row is NOT treated as a
@@ -193,6 +193,15 @@ export async function authorize(
       allowed: false,
       now,
     });
+    // The same answer as for an id that belongs to no document: refused to someone
+    // who may not act in this collection, not found otherwise. "Not found" to both
+    // would say that the id is real, and that this collection is not its home.
+    if (!decide({ principal, action, resource, permissions, grants: [], publicRead, tokenScope: principal.tokenScope })) {
+      throw new ForbiddenError(`Not permitted to ${action} in '${resource.collection}'`, {
+        action,
+        collection: resource.collection,
+      });
+    }
     throw new NotFoundError('Document');
   }
   const resolved = step.resolved;

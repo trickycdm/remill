@@ -79,6 +79,9 @@ export type ExpandedDocument = DocumentRecord & {
   readonly media?: Readonly<Record<string, MediaMeta>>;
 };
 
+/** The definition behind a document operation. Call it AFTER `authorize()`: a
+ *  "not found" given before the permission check tells anyone which slugs exist,
+ *  private collections included (D46/D75). */
 async function loadCollection(db: Database, slug: string): Promise<CollectionDefinition> {
   const def = await getCollection(db, slug);
   if (!def) throw new NotFoundError(`Collection '${slug}'`);
@@ -654,9 +657,9 @@ export async function getDocument(
 /**
  * Text render (D47): a role-tailored markdown view of one document, produced by
  * the pure per-template renders in `@/templates/renders`. Rides the same gated
- * read as `getDocument` — no new action, no new gates. The render NAME is code
- * metadata (like template keys), so an unknown name 422s BEFORE the document
- * read — never an existence oracle.
+ * read as `getDocument` — no new action, no new gates — and that read comes
+ * FIRST: what is wrong with the render name says which template the collection
+ * uses, so only someone who can read the document hears it.
  */
 export async function renderDocumentText(
   db: Database,
@@ -666,6 +669,7 @@ export async function renderDocumentText(
   opts: { readonly render: string; readonly budget?: number; readonly baseUrl?: string },
   now: string,
 ): Promise<string> {
+  const doc = await getDocument(db, principal, collectionSlug, id, now);
   const def = await loadCollection(db, collectionSlug);
   const render = textRenderOf(def.template, opts.render);
   if (!render) {
@@ -684,7 +688,6 @@ export async function renderDocumentText(
       { path: 'budget', message: 'budget must be a positive integer (approximate tokens)' },
     ]);
   }
-  const doc = await getDocument(db, principal, collectionSlug, id, now);
   const backlinks = render.needsBacklinks
     ? await getBacklinks(db, principal, collectionSlug, id, now)
     : [];
@@ -1070,8 +1073,8 @@ export async function createDocument(
   now: string,
   overrides?: CreateOverrides,
 ): Promise<DocumentRecord> {
-  const def = await loadCollection(db, collectionSlug);
   const grant = await authorize(db, principal, 'create', { collection: collectionSlug }, now);
+  const def = await loadCollection(db, collectionSlug);
 
   const validated = whitelistAndValidate(def, input);
   const data = await runTransforms(def, validated, principal.id, now, true);
@@ -1216,7 +1219,6 @@ export async function updateDocument(
   now: string,
   opts: UpdateOptions = {},
 ): Promise<DocumentRecord> {
-  const def = await loadCollection(db, collectionSlug);
   const readGrant = await authorize(
     db,
     principal,
@@ -1224,6 +1226,7 @@ export async function updateDocument(
     { collection: collectionSlug, documentId: id },
     now,
   );
+  const def = await loadCollection(db, collectionSlug);
   const existing = await dq.getDocument(db, collectionSlug, id, readGrant);
   if (!existing) throw new NotFoundError('Document');
   // Optimistic concurrency (D54): a save based on a stale copy fails rather than
