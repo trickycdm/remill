@@ -13,6 +13,7 @@ import { personaOf, PERSONA_LABEL, PERSONA_TONE } from '@/lib/persona';
 import type { PrincipalRecord, TokenRecord } from '@/db/queries/principals';
 import type { RoleRecord } from '@/db/queries/roles';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import { healthOf, HealthLabel, scopeSummary } from '@/components/admin/principal-display';
 import {
   PageHeader,
@@ -451,5 +452,6 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         {machine && <DangerZone p={p} authored={authored} />}
       </div>
     </AdminShell>,
+    { title: adminTitle(p.name) },
   );
 });

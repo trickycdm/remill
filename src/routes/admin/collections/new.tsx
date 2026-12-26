@@ -7,6 +7,7 @@ import { createCollection, listCollections } from '@/services/collections';
 import { nowIso } from '@/lib/now';
 import { dsRedirect } from '@/lib/datastar-response';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import { PageHeader } from '@/components/ui';
 import { CollectionBuilder, parseCollectionForm } from '@/components/admin/collection-builder';
 import { renderSaveError } from '@/lib/save-error';
@@ -34,6 +35,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         />
       </div>
     </AdminShell>,
+    { title: adminTitle('New collection') },
   );
 });
 

@@ -14,6 +14,7 @@ import {
 import { nowIso } from '@/lib/now';
 import { dsRedirect, jsLiteral } from '@/lib/datastar-response';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import { PageHeader, Button, Badge } from '@/components/ui';
 import { CollectionBuilder, parseCollectionForm } from '@/components/admin/collection-builder';
 import { renderSaveError } from '@/lib/save-error';
@@ -63,6 +64,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         )}
       </div>
     </AdminShell>,
+    { title: adminTitle(def.name) },
   );
 });
 

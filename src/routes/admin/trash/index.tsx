@@ -18,6 +18,7 @@ import { formatDate } from '@/lib/format-date';
 import { getSettings } from '@/services/settings';
 import { AppError } from '@/lib/errors';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import {
   PageHeader,
   Card,
@@ -157,6 +158,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         </Card>
       )}
     </AdminShell>,
+    { title: adminTitle('Trash') },
   );
 });
 

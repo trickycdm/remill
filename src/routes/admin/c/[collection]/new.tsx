@@ -11,6 +11,7 @@ import { coerceAdminForm } from '@/lib/admin-form';
 import { nowIso } from '@/lib/now';
 import { dsRedirect } from '@/lib/datastar-response';
 import { AdminShell, navKeyForCollection } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import { PageHeader } from '@/components/ui';
 import { GeneratedForm } from '@/components/admin/generated';
 import { EditorSidebar, MobileSaveBar } from '@/components/admin/editor-sidebar';
@@ -54,6 +55,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
       </div>
       <MobileSaveBar formId="editor-form" submitLabel={`Create ${def.name}`} />
     </AdminShell>,
+    { title: adminTitle(`New ${def.name}`) },
   );
 });
 

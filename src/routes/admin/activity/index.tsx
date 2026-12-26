@@ -15,6 +15,7 @@ import { listAuditPage } from '@/services/access';
 import { ACTIONS } from '@/access';
 import type { AuditFilters } from '@/db/queries/audit';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import {
   PageHeader,
   Card,
@@ -187,5 +188,6 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         </nav>
       ) : null}
     </AdminShell>,
+    { title: adminTitle('Activity') },
   );
 });

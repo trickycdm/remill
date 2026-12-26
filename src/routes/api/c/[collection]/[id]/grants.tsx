@@ -1,7 +1,7 @@
 import { createFactory } from 'hono/factory';
 import type { Env } from '@/types';
 import { pathParam } from '@/lib/http';
-import { apiPrincipal, jsonBody, apiJson } from '@/lib/api';
+import { apiPrincipal, jsonBody, optionalJsonBody, apiJson } from '@/lib/api';
 import { getDb } from '@/db/client';
 import { grantItem, revokeItem, listItemGrants } from '@/services/access';
 import type { Action } from '@/access';
@@ -48,7 +48,7 @@ export const onRequestPost = factory.createHandlers(async (c) => {
 /** DELETE /api/c/:collection/:id/grants — revoke a grant (`{ grantId }`). */
 export const onRequestDelete = factory.createHandlers(async (c) => {
   const now = nowIso();
-  const body = (await jsonBody(c).catch(() => ({}))) as Record<string, unknown>;
+  const body = await optionalJsonBody(c);
   await revokeItem(
     getDb(c.env.DB),
     await apiPrincipal(c, now),

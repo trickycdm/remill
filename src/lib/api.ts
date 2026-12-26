@@ -38,7 +38,8 @@ export const MAX_IMPORT_BODY_BYTES = 10 * 1024 * 1024;
 export const MAX_PAGE_BODY_BYTES = 2 * 1024 * 1024;
 
 /** Read a request body as text, enforcing `max` on the ACTUAL byte length —
- *  `assertBodyWithinLimit` alone only trusts the declared Content-Length. */
+ *  `assertBodyWithinLimit` alone only trusts the declared Content-Length, so it
+ *  is just the early rejection here. */
 export async function textBody(c: Context, max: number): Promise<string> {
   assertBodyWithinLimit(c, max);
   const text = await c.req.text();
@@ -54,7 +55,8 @@ export async function apiPrincipal(c: Context<{ Bindings: Env }>, now: string): 
 
 /**
  * Guard a request body against oversized payloads (SEC-4). Rejects with 413 when the
- * declared `Content-Length` exceeds `max`. Shared by the REST and MCP entrypoints.
+ * declared `Content-Length` exceeds `max`; a request without that header passes, so
+ * readers that must hold the cap use `textBody`.
  */
 export function assertBodyWithinLimit(c: Context, max = MAX_JSON_BODY_BYTES): void {
   const declared = Number(c.req.header('content-length') ?? '0');
@@ -68,12 +70,10 @@ export function assertBodyWithinLimit(c: Context, max = MAX_JSON_BODY_BYTES): vo
   }
 }
 
-/** Parse a JSON request body into a plain object, or throw. Enforces the size cap. */
-export async function jsonBody(c: Context): Promise<Record<string, unknown>> {
-  assertBodyWithinLimit(c);
+function parseJsonObject(text: string): Record<string, unknown> {
   let parsed: unknown;
   try {
-    parsed = await c.req.json();
+    parsed = JSON.parse(text);
   } catch {
     throw new BadRequestError('Request body must be valid JSON.');
   }
@@ -81,6 +81,20 @@ export async function jsonBody(c: Context): Promise<Record<string, unknown>> {
     throw new BadRequestError('Request body must be a JSON object.');
   }
   return parsed as Record<string, unknown>;
+}
+
+/** Parse a JSON request body into a plain object, or throw. Enforces the size cap
+ *  on the bytes actually read. */
+export async function jsonBody(c: Context): Promise<Record<string, unknown>> {
+  return parseJsonObject(await textBody(c, MAX_JSON_BODY_BYTES));
+}
+
+/** `jsonBody` for a route whose body is optional: an EMPTY body reads as `{}`. A
+ *  malformed or oversized one is still refused — reading it as absent would act on
+ *  the route's default instead of on what the caller sent. */
+export async function optionalJsonBody(c: Context): Promise<Record<string, unknown>> {
+  const text = await textBody(c, MAX_JSON_BODY_BYTES);
+  return text.trim() ? parseJsonObject(text) : {};
 }
 
 /** Parse REST list query params (?page, ?pageSize, ?status, ?sort, ?q,

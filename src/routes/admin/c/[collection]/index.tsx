@@ -9,6 +9,7 @@ import { listDocuments } from '@/services/documents';
 import { getSettings } from '@/services/settings';
 import { nowIso } from '@/lib/now';
 import { AdminShell, navKeyForCollection } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import { PageHeader, Button } from '@/components/ui';
 import { GeneratedTable } from '@/components/admin/generated';
 
@@ -104,5 +105,6 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         </nav>
       )}
     </AdminShell>,
+    { title: adminTitle(def.name) },
   );
 });

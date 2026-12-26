@@ -18,6 +18,7 @@ import { contentOverview, graphData, type ContentOverviewItem } from '@/services
 import { hasLifecycle } from '@/lib/lifecycle';
 import { relativeTime } from '@/lib/relative-time';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import { GraphPanel } from '@/components/admin/graph-panel';
 import {
   PageHeader,
@@ -287,5 +288,6 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         </div>
       )}
     </AdminShell>,
+    { title: adminTitle('Dashboard') },
   );
 });

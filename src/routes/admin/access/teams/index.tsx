@@ -11,6 +11,7 @@ import { getEmailTransport } from '@/lib/email';
 import { teamJoinEmail } from '@/lib/email/templates';
 import { personaOf, PERSONA_LABEL } from '@/lib/persona';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import {
   PageHeader,
   Card,
@@ -279,6 +280,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         </div>
       )}
     </AdminShell>,
+    { title: adminTitle('Teams') },
   );
 });
 
@@ -365,6 +367,7 @@ export const onRequestPost = factory.createHandlers(requireAuth(), async (c) => 
           </CardContent>
         </Card>
       </AdminShell>,
+      { title: adminTitle('Join link created') },
     );
   }
 

@@ -4,6 +4,7 @@ import { requireAuth, getUser } from '@/lib/auth';
 import { getDb } from '@/db/client';
 import { listCollections } from '@/services/collections';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import {
   PageHeader,
   Button,
@@ -93,5 +94,6 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         )}
       </div>
     </AdminShell>,
+    { title: adminTitle('Collections') },
   );
 });

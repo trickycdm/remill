@@ -27,6 +27,7 @@ import { InputValidationError } from '@/lib/errors';
 import { nowIso } from '@/lib/now';
 import { dsRedirect } from '@/lib/datastar-response';
 import { AdminShell, navKeyForCollection } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import { PageHeader, Button, Badge } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
 import { GeneratedForm } from '@/components/admin/generated';
@@ -219,6 +220,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         <ShareDrawer slug={slug} id={id} def={def} doc={doc} overview={overview} settings={settings} />
       ) : null}
     </AdminShell>,
+    { title: adminTitle(docTitle) },
   );
 });
 

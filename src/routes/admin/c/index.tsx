@@ -8,6 +8,7 @@ import { contentOverview, type ContentOverviewItem } from '@/services/documents'
 import { hasLifecycle } from '@/lib/lifecycle';
 import { relativeTime } from '@/lib/relative-time';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import {
   PageHeader,
   EmptyState,
@@ -139,5 +140,6 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         </ul>
       )}
     </AdminShell>,
+    { title: adminTitle('Content') },
   );
 });
