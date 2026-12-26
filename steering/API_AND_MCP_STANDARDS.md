@@ -165,8 +165,11 @@ revisions; media upload; `/media/:id[/:variant]` serving; **item-grant sharing**
   action (import must not bypass "agent drafts, human publishes"). The header's def slug must
   match the target; import NEVER mutates the definition. `?dryRun=1` validates without writing.
   Response `{created, updated, failed, errors:[{line, id?, error}]}` — per-line errors, the run
-  never aborts. Body-cap table: REST JSON 1 MiB · /mcp 8 MiB · import 10 MiB · `/api/pages`
-  2 MiB (checked on the real byte length, `textBody`) · media multipart 25 MiB (service cap).
+  never aborts. Body-cap table: REST JSON 1 MiB · `/api/pages` 2 MiB (both checked on the bytes
+  read, `textBody`) · /mcp 8 MiB · import 10 MiB (both on the declared length only) · media
+  multipart 25 MiB (service cap). A route whose JSON body is optional reads it with
+  `optionalJsonBody`: only an EMPTY body means "nothing sent"; never `jsonBody(c).catch(…)`, which
+  turns a malformed or oversized body into the route's default action.
   Independently, a stored document may not exceed `MAX_DOCUMENT_BYTES` (1.8 MB of JSON, D62).
 - **Pages (D62)**: `POST /api/pages` and `PUT /api/pages/:id` publish a standalone HTML page into
   the built-in pages collection. Two body forms: `text/html` (the body is the page; `title`,
@@ -174,8 +177,7 @@ revisions; media upload; `/media/:id[/:variant]` serving; **item-grant sharing**
   never ride a URL) or `application/json` (the same object as the MCP `publish_page` tool,
   `share` included). `If-Match` / `expectedRevision` on PUT (D54). Response
   `{id, url, title, revision, visibility, share, warnings}`; `warnings` come from
-  `analyzePageHtml` (inline mode, D63 — the page policy's allowlists) or `analyzeFramedHtml`
-  (frame mode — the frame CSP's), whichever mode the collection is in. Both routes and the tool
+  `analyzePageHtml` (D63 — the page policy's allowlists). Both routes and the tool
   call `publishPage` (services/pages), which itself only composes `createDocument` /
   `updateDocument` / `mintApiShareLink` — it must never grow a rule of its own.
 - **Visibility (D50)**: `POST /api/c/:collection/:id/visibility` with body `{visibility: 'public' |

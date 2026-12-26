@@ -11,6 +11,7 @@ import { coerceAdminForm } from '@/lib/admin-form';
 import { nowIso } from '@/lib/now';
 import { dsRedirect } from '@/lib/datastar-response';
 import { AdminShell, navKeyForCollection } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import { PageHeader } from '@/components/ui';
 import { GeneratedForm } from '@/components/admin/generated';
 import { EditorSidebar, MobileSaveBar } from '@/components/admin/editor-sidebar';
@@ -26,8 +27,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
 
   return c.render(
     <AdminShell user={user} current={navKeyForCollection(slug)}>
-      {/* Editor islands (D38) — Scripts live in ROUTE files (vite-ssr-components
-          only discovers them here + layouts.tsx, never in shared components). */}
+      {/* Editor islands (D38) — loaded on the editor routes only. */}
       <Script src="/src/client/markdown-editor.ts" />
       <Script src="/src/client/media-picker.ts" />
       <Script src="/src/client/relation-picker.ts" />
@@ -54,6 +54,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
       </div>
       <MobileSaveBar formId="editor-form" submitLabel={`Create ${def.name}`} />
     </AdminShell>,
+    { title: adminTitle(`New ${def.name}`) },
   );
 });
 

@@ -1,6 +1,6 @@
 import { createFactory } from 'hono/factory';
 import type { Env } from '@/types';
-import { apiPrincipal, jsonBody, apiJson } from '@/lib/api';
+import { apiPrincipal, optionalJsonBody, apiJson } from '@/lib/api';
 import { getDb } from '@/db/client';
 import { installPack } from '@/services/collections';
 import { nowIso } from '@/lib/now';
@@ -14,7 +14,7 @@ const factory = createFactory<{ Bindings: Env }>();
 export const onRequestPost = factory.createHandlers(async (c) => {
   const now = nowIso();
   const principal = await apiPrincipal(c, now);
-  const body = (await jsonBody(c).catch(() => ({}))) as { slug?: unknown };
+  const body = await optionalJsonBody(c);
   const created = await installPack(
     getDb(c.env.DB),
     principal,

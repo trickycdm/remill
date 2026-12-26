@@ -20,6 +20,7 @@ import { requirePrincipal } from '@/lib/principal';
 import { nowIso } from '@/lib/now';
 import { graphData } from '@/services/documents';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import { PageHeader, EmptyState, Stamp, Waypoints } from '@/components/ui';
 import { GraphPanel, graphCountsByCollection } from '@/components/admin/graph-panel';
 
@@ -74,5 +75,6 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         />
       )}
     </AdminShell>,
+    { title: adminTitle('Graph') },
   );
 });

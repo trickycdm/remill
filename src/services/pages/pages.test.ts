@@ -204,13 +204,13 @@ describe('publishPage (D62)', () => {
     ).rejects.toBeInstanceOf(AppError);
   });
 
-  it('is unavailable when the install has no framed pages collection', async () => {
+  it('is unavailable when the install has no inline pages collection', async () => {
     const bare = getDb(createTestD1());
     expect(await getPagesCollection(bare)).toBeNull();
     await expect(publishPage(bare, admin, { html: page('x') }, CTX, NOW)).rejects.toBeInstanceOf(
       NotFoundError,
     );
-    // A user's own `pages` collection that is not a framed page does not count.
+    // A user's own `pages` collection that is not an inline page does not count.
     const { seedRoles } = await import('@/test/access');
     await seedRoles(bare, NOW);
     const owner = await makePrincipal(bare, NOW, { id: 'prn_owner', role: 'admin' });

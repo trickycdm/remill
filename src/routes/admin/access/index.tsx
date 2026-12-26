@@ -11,6 +11,7 @@ import { personaOf, type Persona } from '@/lib/persona';
 import { healthOf, HealthLabel, principalHref } from '@/components/admin/principal-display';
 import type { PrincipalRecord, TokenRecord } from '@/db/queries/principals';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import {
   PageHeader,
   Table,
@@ -323,5 +324,6 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         </Table>
       </section>
     </AdminShell>,
+    { title: adminTitle('Access') },
   );
 });

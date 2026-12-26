@@ -187,7 +187,7 @@ export function GeneratedTable({
                 {i === 0 ? (
                   // The first column is wrapped in the row link — skip expansion
                   // there (a relation cell would nest <a> inside <a>).
-                  // A page document (frame D60 / inline D63) opens in its
+                  // A page document (inline, D63) opens in its
                   // viewer — the page itself, with Edit one click away — not
                   // on a form of html source.
                   <a

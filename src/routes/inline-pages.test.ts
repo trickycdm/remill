@@ -117,7 +117,6 @@ describe('inline pages (D63)', () => {
     const html = await (await get(`/admin/c/reports/${docId}/view?review=1`, cookie)).text();
     expect(html).toContain('data-rm-review');
     expect(html).toContain('review.ts');
-    expect(html).not.toContain('rm-viewer-review');
   });
 
   it('renders the public page inline, uncached, under the page policy', async () => {
@@ -211,21 +210,6 @@ describe('inline pages (D63)', () => {
       expect(html).toContain('window.ran = 1');
     });
 
-    it('a framed page never enters edit mode', async () => {
-      await collectionsService.createCollection(
-        db,
-        admin,
-        { ...REPORTS, slug: 'framed', name: 'Framed', renderMode: 'frame' },
-        NOW,
-      );
-      const framed = (await docs.createDocument(db, admin, 'framed', { title: 'F', html: PAGE }, NOW)).id;
-      const res = await get(`/admin/c/framed/${framed}/view?edit=1`, cookie);
-      const html = await res.text();
-      expect(res.status).toBe(200);
-      expect(html).toContain('<iframe');
-      expect(html).not.toContain('data-rm-editing');
-    });
-
     it('the public preview edits in place for a signed-in editor, uncached', async () => {
       const res = await get(`/reports/${docId}?preview=1&edit=1`, cookie);
       const html = await res.text();
@@ -239,6 +223,22 @@ describe('inline pages (D63)', () => {
 
       const plain = await (await get(`/reports/${docId}?preview=1`, cookie)).text();
       expect(plain).toContain(`href="/reports/${docId}?preview=1&amp;edit=1"`);
+    });
+
+    it('the public preview offers no Edit to someone who may not update', async () => {
+      await access.createUser(
+        db,
+        admin,
+        { name: 'Rae', email: 'rae@remill.test', password: 'remilladmin', role: 'reader' },
+        NOW,
+      );
+      const reader = await login('rae@remill.test', 'remilladmin');
+      const res = await get(`/reports/${docId}?preview=1`, reader);
+      const html = await res.text();
+      expect(res.status).toBe(200);
+      expect(html).toContain('id="marker"');
+      expect(html).not.toContain(`href="/admin/c/reports/${docId}"`);
+      expect(html).not.toContain('edit=1');
     });
 
     it('?edit=1 without ?preview=1 changes nothing, and anonymous preview still goes to login', async () => {

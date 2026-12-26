@@ -1,11 +1,11 @@
 /**
- * VersionsDrawer — the framed viewer's history (D60): every saved revision,
- * newest first, each viewable in the frame (`?rev=N`) and restorable. History
+ * VersionsDrawer — the page viewer's history: every saved revision,
+ * newest first, each viewable in place (`?rev=N`) and restorable. History
  * is append-only, so a restore is a NEW save that copies the old content — it
  * never deletes what came after.
  *
  * Rendered only for a principal who may `update`: past revisions can hold text
- * an editor deliberately removed (the frame read enforces the same gate).
+ * an editor deliberately removed (`getRevisionData` enforces the same gate).
  * Restore is a native form post — no Datastar state to carry.
  */
 
@@ -32,7 +32,7 @@ export function VersionsDrawer({
   versions: readonly VersionRow[];
   /** The live revision number. */
   current: number;
-  /** The revision in the frame right now. */
+  /** The revision on screen. */
   viewing: number;
 }): JSX.Element {
   const view = `/admin/c/${slug}/${id}/view`;
@@ -96,5 +96,35 @@ export function RestoreForm({
         Restore
       </Button>
     </form>
+  );
+}
+
+/** The strip above a past version: which one it is, and the ways on. */
+export function PastVersionNotice({
+  slug,
+  id,
+  viewing,
+  current,
+}: {
+  slug: string;
+  id: string;
+  viewing: number;
+  current: number;
+}): JSX.Element {
+  return (
+    <div
+      role="status"
+      class="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border bg-warning-soft px-4 py-2 text-sm text-warning"
+    >
+      <span>
+        Version {viewing} of {current}. This is not the current page.
+      </span>
+      <span class="flex items-center gap-2">
+        <Button href={`/admin/c/${slug}/${id}/view`} variant="ghost" size="sm">
+          Back to current
+        </Button>
+        <RestoreForm slug={slug} id={id} revision={viewing} variant="secondary" />
+      </span>
+    </div>
   );
 }

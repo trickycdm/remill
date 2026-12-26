@@ -25,7 +25,7 @@ const PAGES: CollectionDefinition = {
     { key: 'title', type: 'text', required: true },
     { key: 'html', type: 'html', required: true },
   ],
-  renderMode: 'frame',
+  renderMode: 'inline',
 };
 const RAW: CollectionDefinition = { ...PAGES, slug: 'sites', name: 'Sites', renderMode: 'raw' };
 const PLAIN: CollectionDefinition = {

@@ -8,6 +8,7 @@ import { dsRedirect } from '@/lib/datastar-response';
 import { safeRedirect } from '@/lib/safe-redirect';
 import { rateLimit, LOGIN_RATE_LIMIT } from '@/middleware/rate-limit';
 import { AuthShell } from '@/components/auth-shell';
+import { adminTitle } from '@/lib/admin-title';
 import { Button, FormField, Input } from '@/components/ui';
 
 const factory = createFactory<{ Bindings: Env }>();
@@ -67,6 +68,7 @@ export const onRequestGet = factory.createHandlers((c) => {
       </div>
       <Script src="/src/client/passkey.ts" />
     </AuthShell>,
+    { title: adminTitle('Sign in') },
   );
 });
 

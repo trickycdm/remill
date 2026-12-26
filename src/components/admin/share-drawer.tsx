@@ -73,8 +73,8 @@ export interface ShareFlash {
 }
 
 /** Where the drawer is mounted. The handler answers the EDITOR with the rail
- *  summary beside the manager and falls back to the edit page; the framed
- *  VIEWER (D60) has no rail, and falls back to the view. */
+ *  summary beside the manager and falls back to the edit page; the page
+ *  VIEWER has no rail, and falls back to the view. */
 export type ShareSurface = 'editor' | 'viewer';
 
 interface ShareProps {

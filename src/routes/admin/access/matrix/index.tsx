@@ -9,6 +9,7 @@ import { getPrincipalPermissions } from '@/services/access';
 import { listCollections } from '@/services/collections';
 import { personaOf, PERSONA_LABEL, PERSONA_TONE } from '@/lib/persona';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import {
   PageHeader,
   Breadcrumb,
@@ -211,5 +212,6 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         )}
       </section>
     </AdminShell>,
+    { title: adminTitle('Access overview') },
   );
 });

@@ -19,37 +19,23 @@
  *   4. The margin layout (D67). From 1024px the island sets `rm-review-margin`
  *      on <body> and places each open thread's card level with its passage
  *      (src/lib/review-layout.ts resolves overlaps), compact until opened; the
- *      floating "Comment" button opens the composer at the selection. For a
- *      framed page the column sits beside the iframe instead of beside the text,
- *      and a card whose passage is scrolled out of the frame is counted in an
- *      "n above / n below" button.
+ *      floating "Comment" button opens the composer at the selection.
  *   5. The sheet layout (D67). Below 1024px the island sets `rm-review-sheet`:
  *      the document is all the reader sees, and the panel is a bottom sheet
  *      opened by the pill, the floating "Comment" button, a highlighted passage
- *      or (where the text is in this page) a small marker at the commented line.
+ *      or a small marker at the commented line.
  *      The sheet shows one thread's cards, the composer alone, or everything.
  *
  * Layout state lives on <body> and in island variables: every review response
  * morphs the whole panel, which wipes attributes and inline styles the island
  * set on it, so they are re-applied after each morph.
  *
- * WHERE the document is differs by render mode, behind one `ReviewDocument`:
- *   - `domDocument` — the annotatable fields (`[data-rm-field]`) sit in this
- *     page (shell mode).
- *   - `frameDocument` — the page is a sandboxed iframe (`iframe[data-rm-frame]`,
- *     D60). The island cannot reach into an opaque origin, so the frame bridge
- *     (src/client/frame-bridge.ts) does the DOM work and the two talk by
- *     postMessage. Everything arriving from the frame is untrusted and
- *     validated (src/lib/frame/messages.ts).
- *
  * Excluded from the server tsconfig (see tsconfig `exclude`) — runs in the browser,
  * and is type-checked by tsconfig.client.json.
  */
 
-import { SKIPPED_TAGS } from '../lib/anchor/text';
 import { stackCards, groupByProximity, type StackItem } from '../lib/review-layout';
 import { locateQuote } from '../lib/anchor/anchor';
-import { SHELL_MESSAGE, parseFrameMessage, type PaintThread, type ShellMessage } from '../lib/frame/messages';
 import {
   buildMap,
   rangeFor,
@@ -58,10 +44,8 @@ import {
   startElementOf,
   rangeHasPoint,
   type TextMap,
+  type Thread,
 } from './review-dom';
-
-/** One open thread's anchor, as read off its card. */
-type Thread = PaintThread & { readonly field: string };
 
 /** What the reader has selected: the anchor for the composer, and where on
  *  THIS page's viewport to float the "Comment" button. */
@@ -77,16 +61,15 @@ interface Selected {
 const scrollBehavior = (): ScrollBehavior =>
   window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 
-/** The document under review, wherever it lives. */
+/** The document under review: the annotatable fields (`[data-rm-field]`) in this
+ *  page. */
 interface ReviewDocument {
   onSelection(cb: (selected: Selected | null) => void): void;
   paint(threads: readonly Thread[]): void;
   activate(id: string | null): void;
   /** Scroll a thread's passage into view. */
   reveal(id: string): void;
-  /** `untrusted`: the click was reported by a sandboxed frame (the author's
-   *  scripts can send it too), not seen by the shell. */
-  onPassageClick(cb: (id: string, untrusted?: boolean) => void): void;
+  onPassageClick(cb: (id: string) => void): void;
   clearSelection(): void;
   /** Viewport coordinates of each painted thread's passage or commented block;
    *  threads that could not be located are omitted. */
@@ -95,7 +78,7 @@ interface ReviewDocument {
   onLayout(cb: () => void): void;
 }
 
-// ── Same-document adapter (shell mode) ──────────────────────────────────────
+// ── The document ────────────────────────────────────────────────────────────
 
 function domDocument(): ReviewDocument {
   const supportsHighlights = typeof CSS !== 'undefined' && 'highlights' in CSS;
@@ -119,7 +102,7 @@ function domDocument(): ReviewDocument {
         const range = sel && sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null;
         const region = range ? startElementOf(range)?.closest('[data-rm-field]') : null;
         if (!range || !region || !region.contains(range.endContainer)) return cb(null);
-        const quoted = quoteOf(region, range, SKIPPED_TAGS);
+        const quoted = quoteOf(region, range);
         if (!quoted) return;
         const rect = range.getBoundingClientRect();
         cb({
@@ -143,7 +126,7 @@ function domDocument(): ReviewDocument {
       const mapFor = (field: string) => {
         if (!maps.has(field)) {
           const region = regionOf(field);
-          if (region) maps.set(field, buildMap(region, SKIPPED_TAGS));
+          if (region) maps.set(field, buildMap(region));
         }
         return maps.get(field);
       };
@@ -216,102 +199,6 @@ function domDocument(): ReviewDocument {
   };
 }
 
-// ── Framed adapter (frame mode, D60) ────────────────────────────────────────
-
-function frameDocument(iframe: HTMLIFrameElement): ReviewDocument {
-  const field = iframe.getAttribute('data-rm-field') ?? '';
-  let onSelection: (selected: Selected | null) => void = () => {};
-  let onPassageClick: (id: string, untrusted?: boolean) => void = () => {};
-  let focusSeen = false;
-  let threads: readonly PaintThread[] = [];
-  let active: string | null = null;
-  // The last positions the bridge reported (frame viewport coordinates), kept
-  // only for threads the shell itself asked it to paint.
-  let positions = new Map<string, { top: number; bottom: number }>();
-  let onLayout: () => void = () => {};
-
-  // The frame is an opaque origin, so there is no target origin to name; the
-  // messages carry only thread ids and quotes of the document's OWN text.
-  const send = (message: ShellMessage) => iframe.contentWindow?.postMessage(message, '*');
-
-  window.addEventListener('message', (e) => {
-    // Only this iframe's window — and even then, only well-formed messages.
-    if (e.source !== iframe.contentWindow) return;
-    const message = parseFrameMessage(e.data);
-    if (!message) return;
-    if (message.type === 'ready') {
-      // The bridge (re)loaded: bring it up to date.
-      send({ rm: SHELL_MESSAGE, type: 'paint', threads });
-      send({ rm: SHELL_MESSAGE, type: 'activate', id: active });
-    } else if (message.type === 'focus') {
-      // One per animation frame at most: a flood of forged `focus` messages
-      // must not keep re-opening cards under the reader's pointer.
-      if (focusSeen) return;
-      focusSeen = true;
-      requestAnimationFrame(() => void (focusSeen = false));
-      onPassageClick(message.id, true);
-    } else if (message.type === 'positions') {
-      // Untrusted: ids the shell never asked to paint are dropped, the layout
-      // clamps whatever remains inside the review column — and it is only
-      // STORED here; the shell lays out at most once per animation frame.
-      const known = new Set(threads.map((t) => t.id));
-      positions = new Map(
-        message.positions.filter((p) => known.has(p.id)).map((p) => [p.id, { top: p.top, bottom: p.bottom }]),
-      );
-      onLayout();
-    } else if (!message.selection) {
-      onSelection(null);
-    } else {
-      const { rect, ...quoted } = message.selection;
-      // The frame reports its own viewport; place the button in ours, kept
-      // inside the frame's box whatever coordinates were claimed.
-      const box = iframe.getBoundingClientRect();
-      const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min), Math.max(min, max));
-      onSelection({
-        anchor: { kind: 'text', field, ...quoted },
-        quote: quoted.quote,
-        at: {
-          left: clamp(box.left + rect.left, box.left, box.right - 96),
-          bottom: clamp(box.top + rect.bottom, box.top, box.bottom - 40),
-        },
-        selectionTop: clamp(box.top + rect.top, box.top, box.bottom),
-      });
-    }
-  });
-
-  return {
-    onSelection: (cb) => void (onSelection = cb),
-    paint(next) {
-      // The frame is ONE region; the shell knows which field it is.
-      threads = next.filter((t) => t.field === field).map(({ field: _field, ...t }) => t);
-      active = null;
-      const known = new Set(threads.map((t) => t.id));
-      positions = new Map([...positions].filter(([id]) => known.has(id)));
-      send({ rm: SHELL_MESSAGE, type: 'paint', threads });
-    },
-    activate(id) {
-      active = id;
-      send({ rm: SHELL_MESSAGE, type: 'activate', id });
-    },
-    reveal(id) {
-      active = id;
-      send({ rm: SHELL_MESSAGE, type: 'reveal', id });
-    },
-    onPassageClick: (cb) => void (onPassageClick = cb),
-    clearSelection: () => send({ rm: SHELL_MESSAGE, type: 'clear-selection' }),
-    // The bridge reports frame-viewport positions; the shell's are those plus
-    // the frame's own top.
-    rects() {
-      const offset = iframe.getBoundingClientRect().top;
-      return new Map([...positions].map(([id, p]) => [id, { top: p.top + offset, bottom: p.bottom + offset }]));
-    },
-    onLayout(cb) {
-      onLayout = cb;
-      window.addEventListener('resize', cb);
-    },
-  };
-}
-
 // ── The island ──────────────────────────────────────────────────────────────
 
 /** The open threads' anchors, read off the panel's cards. */
@@ -342,22 +229,18 @@ function threadsOf(panel: Element | null): Thread[] {
 }
 
 function mount(panelId: string): void {
-  const iframe = document.querySelector<HTMLIFrameElement>('iframe[data-rm-frame]');
-  const framed = !!iframe;
-  const doc = iframe ? frameDocument(iframe) : domDocument();
+  const doc = domDocument();
   const body = document.body;
   const panel = () => document.getElementById(panelId);
   const composerEl = () => document.querySelector<HTMLFormElement>('[data-rm-composer]');
-  /** A thread card — and only that: ids reach here from frame messages and the
-   *  URL hash, and `comment-<id>-detail` or an author's own element could match. */
+  /** A thread card — and only that: ids reach here from the URL hash, and
+   *  `comment-<id>-detail` or an author's own element could match. */
   const cardEl = (id: string): HTMLElement | null => {
     const el = document.getElementById(`comment-${id}`);
     return el && el.matches('[data-rm-thread]') && panel()?.contains(el) ? el : null;
   };
 
-  // The layout is chosen by classes on <body> (see the file header). A framed
-  // page adds `rm-review-framed`: its panel is a column beside the iframe (a
-  // flex sibling), not one beside #main-content.
+  // The layout is chosen by classes on <body> (see the file header).
   const isMargin = () => body.classList.contains('rm-review-margin');
   const isSheet = () => body.classList.contains('rm-review-sheet');
   const isList = () => body.classList.contains('rm-review-list');
@@ -372,15 +255,8 @@ function mount(panelId: string): void {
     lastActive = id;
     doc.activate(id);
   };
-  /** A framed card keeps the place it had when it opened: later `positions`
-   *  messages (untrusted) must not slide it from under the pointer. */
-  let frozen: { id: string; top: number } | null = null;
   /** Where the open item was last fitted into the window (see `fitTop`). */
   let fitMemo: { id: string; desired: number; height: number; top: number } | null = null;
-  /** Actions on the panel are inert for a moment after a FRAME message opened
-   *  something — see `guardActions`. */
-  let guardUntil = 0;
-  let guardTimer = 0;
   /** The composer's desired top in DOCUMENT coordinates (the page may scroll
    *  between a selection and the click that opens the composer). */
   let composerTop: number | null = null;
@@ -508,44 +384,6 @@ function mount(panelId: string): void {
     for (const [key, btn] of existing) if (!keep.has(key)) btn.remove();
   }
 
-  // ── Framed pages: "n above" / "n below" ──────────────────────────────────
-  let edgeTargets: { above: string | null; below: string | null } = { above: null, below: null };
-  /** Pinned buttons for cards whose passage is scrolled out of the frame. Kept
-   *  in the panel (their own `data-rm-edge` nodes; a morph drops them and the
-   *  next layout rebuilds them). */
-  function edgeButtons(
-    p: HTMLElement,
-    nAbove: number,
-    nBelow: number,
-    minTop: number,
-    targets: { above: string | null; below: string | null } | null,
-  ): { above: HTMLElement | null; below: HTMLElement | null } {
-    const out: { above: HTMLElement | null; below: HTMLElement | null } = { above: null, below: null };
-    if (!framed) return out;
-    if (targets) edgeTargets = targets;
-    for (const dir of ['above', 'below'] as const) {
-      const n = dir === 'above' ? nAbove : nBelow;
-      let btn = p.querySelector<HTMLButtonElement>(`:scope > [data-rm-edge=${dir}]`);
-      if (!n) {
-        btn?.remove();
-        continue;
-      }
-      if (!btn) {
-        btn = document.createElement('button');
-        btn.type = 'button';
-        btn.setAttribute('data-rm-edge', dir);
-        btn.className = 'rm-review-edge';
-        p.append(btn);
-      }
-      const text = `${n} ${dir}`;
-      if (btn.textContent !== text) btn.textContent = text;
-      btn.setAttribute('aria-label', `Show ${n} ${n === 1 ? 'comment' : 'comments'} ${dir}`);
-      if (dir === 'above') btn.style.top = `${minTop}px`;
-      out[dir] = btn;
-    }
-    return out;
-  }
-
   /** Place every open card (and the opened composer) level with its passage. */
   function layout(): void {
     const p = panel();
@@ -559,64 +397,24 @@ function mount(panelId: string): void {
     const bar = inline ? document.querySelector<HTMLElement>('[data-rm-shell-bar]') : null;
     const shellTop = bar ? bar.offsetHeight : 0;
     if (inline) body.style.setProperty('--rm-shell-top', `${shellTop}px`);
-    if (isSheet() && !framed) renderMarkers(main);
+    if (isSheet()) renderMarkers(main);
     else removeMarkers();
     if (!inMargin()) {
       for (const el of [...cards, composer]) {
         if (!el) continue;
         el.style.top = '';
-        el.removeAttribute('data-rm-offscreen');
       }
-      edgeButtons(p, 0, 0, 0, null);
       if (main) main.style.minHeight = '';
       return;
     }
     const panelRect = p.getBoundingClientRect();
     const rects = doc.rects();
-    // The review column's height: all that frame-supplied positions may use.
-    const colH = Math.max(0, p.clientHeight);
     const header = p.querySelector<HTMLElement>('[data-rm-jump]');
-    const headerBottom = header ? header.offsetHeight + 8 : 0;
-    // Framed: the document scrolls INSIDE the frame, so a passage can be out of
-    // sight. Its card is then hidden and counted in an "n above/below" button —
-    // unless it is the open card, which is clamped into the column instead.
-    // Which cards are hidden does not depend on where anything is laid out, so
-    // the buttons are decided first and the cards then stay clear of them.
-    const frameBox = framed ? iframe!.getBoundingClientRect() : null;
-    const above: string[] = [];
-    const below: string[] = [];
-    const hidden = new Set<string>();
-    if (frameBox) {
-      for (const el of cards) {
-        const id = el.getAttribute('data-rm-thread')!;
-        const r = rects.get(id);
-        if (!r || id === activeId) continue;
-        if (r.bottom < frameBox.top) above.push(id);
-        else if (r.top > frameBox.bottom) below.push(id);
-        else continue;
-        hidden.add(id);
-      }
-    }
-    let minTop = headerBottom;
-    let maxBottom = colH;
-    if (framed) {
-      const nearest = (ids: string[], by: 'bottom' | 'top', dir: 1 | -1) =>
-        ids.slice().sort((a, b) => dir * ((rects.get(a)?.[by] ?? 0) - (rects.get(b)?.[by] ?? 0)))[0] ?? null;
-      const buttons = edgeButtons(p, above.length, below.length, headerBottom - 4, {
-        above: nearest(above, 'bottom', -1),
-        below: nearest(below, 'top', 1),
-      });
-      // Cards start below "n above" and end above "n below".
-      if (buttons.above) minTop = headerBottom - 4 + buttons.above.offsetHeight + 8;
-      if (buttons.below) maxBottom = colH - 8 - buttons.below.offsetHeight - 8;
-    }
-    const clampTop = (top: number, height: number) =>
-      Math.min(Math.max(top, minTop), Math.max(minTop, maxBottom - height));
+    const minTop = header ? header.offsetHeight + 8 : 0;
     // An item that opens (or grows) near the bottom of the window is shifted up
     // so that it fits — once, when it opens or resizes, NOT on every scroll:
     // afterwards it scrolls with the page, level with its passage.
     const fitTop = (id: string, desired: number, height: number): number => {
-      if (framed) return desired;
       const memo = fitMemo;
       if (memo && memo.id === id && Math.abs(memo.desired - desired) < 1 && Math.abs(memo.height - height) < 1) {
         return memo.top;
@@ -637,17 +435,10 @@ function mount(panelId: string): void {
     for (const el of cards) {
       const id = el.getAttribute('data-rm-thread')!;
       const r = rects.get(id);
-      const hide = hidden.has(id);
-      el.toggleAttribute('data-rm-offscreen', hide);
-      if (hide) continue;
       // Threads with no passage (whole-document comments, text that is gone)
       // collect at the top of the column.
       let top = (r?.top ?? panelRect.top) - panelRect.top;
-      if (frameBox && r && id === activeId) {
-        top = frozen && frozen.id === id ? frozen.top : top;
-        top = clampTop(top, el.offsetHeight);
-      }
-      if (!framed && id === activeId) top = fitTop(id, top, el.offsetHeight);
+      if (id === activeId) top = fitTop(id, top, el.offsetHeight);
       items.push({ id, top, height: el.offsetHeight });
     }
     const composerOpen = !!composer && activeId === 'composer' && composerTop !== null;
@@ -655,58 +446,22 @@ function mount(panelId: string): void {
       const top = composerTop - window.scrollY - panelRect.top;
       items.push({
         id: 'composer',
-        top: frameBox ? clampTop(top, composer.offsetHeight) : fitTop('composer', top, composer.offsetHeight),
+        top: fitTop('composer', top, composer.offsetHeight),
         height: composer.offsetHeight,
       });
     }
     // Cards with no passage start below the column's header (the pill).
     const tops = stackCards(items, { gap: 8, activeId, minTop });
     let lowest = 0;
-    const placed = items.map((item) => ({ item, top: tops.get(item.id) ?? 0 }));
-    if (framed) {
-      // Nothing, whatever frame data said, leaves the column or covers an edge
-      // button. The open card (or composer) stays exactly where it was placed
-      // — positions from the frame must not slide it from under the pointer —
-      // and the rest are arranged around it, inside [minTop, maxBottom].
-      placed.sort((a, b) => a.top - b.top);
-      const at = placed.findIndex((e) => e.item.id === activeId);
-      const fit = (e: { item: StackItem; top: number }) =>
-        Math.min(Math.max(e.top, minTop), Math.max(minTop, maxBottom - e.item.height));
-      if (at >= 0) {
-        const open = placed[at]!;
-        open.top = clampTop(items.find((i) => i.id === open.item.id)!.top, open.item.height);
-        let limit = open.top - 8;
-        for (let i = at - 1; i >= 0; i--) {
-          const e = placed[i]!;
-          e.top = Math.max(minTop, Math.min(e.top, limit - e.item.height));
-          limit = e.top - 8;
-        }
-        limit = open.top + open.item.height + 8;
-        for (let i = at + 1; i < placed.length; i++) {
-          const e = placed[i]!;
-          e.top = fit({ item: e.item, top: Math.max(e.top, limit) });
-          limit = e.top + e.item.height + 8;
-        }
-      } else {
-        let limit = maxBottom;
-        for (let i = placed.length - 1; i >= 0; i--) {
-          const e = placed[i]!;
-          e.top = Math.max(minTop, Math.min(e.top, limit - e.item.height));
-          limit = e.top - 8;
-        }
-      }
-    }
-    for (const { item, top } of placed) {
+    for (const item of items) {
+      const top = tops.get(item.id) ?? 0;
       const el = item.id === 'composer' ? composer : cardEl(item.id);
       if (el) el.style.top = `${Math.round(top)}px`;
       lowest = Math.max(lowest, top + item.height);
     }
-    if (!framed && main) {
+    if (main) {
       // A card ending below the document must not run past the footer.
-      // (The inline viewer's rail also reaches the bottom of a short page.)
-      const floor = inline ? window.innerHeight - shellTop : 0;
-      const wanted = Math.max(lowest, floor);
-      main.style.minHeight = wanted > 0 ? `${Math.ceil(wanted)}px` : '';
+      main.style.minHeight = lowest > 0 ? `${Math.ceil(lowest)}px` : '';
     }
   }
 
@@ -719,8 +474,6 @@ function mount(panelId: string): void {
       layout();
     });
   };
-  // Positions from a frame are untrusted and can arrive in floods: they are
-  // only stored, and the layout runs at most once per animation frame.
   doc.onLayout(scheduleLayout);
   // Cards change height when opened, and the composer when typed into.
   const sizes = new ResizeObserver(scheduleLayout);
@@ -791,7 +544,6 @@ function mount(panelId: string): void {
     // A wide reader who has not named themselves yet starts in the full list,
     // where the name form is; on a phone the sheet stays closed until asked for.
     if (mode === 'margin' && hadNameForm) body.classList.add('rm-review-list');
-    frozen = null;
     activate(null);
     syncPill();
     applyOpenState();
@@ -934,24 +686,12 @@ function mount(panelId: string): void {
   floating.addEventListener('click', requestComment);
 
   // ── Highlights + navigation ─────────────────────────────────────────────
-  /** Make the panel's actions inert for 700ms (the CSS keys on `data-rm-guard`).
-   *  Used when a FRAME message — which the author's scripts can forge — opened
-   *  a card or the sheet, so a click already on its way cannot land on a button
-   *  that appeared under the pointer. The attribute is re-applied after a morph. */
-  function guardActions(): void {
-    guardUntil = Date.now() + 700;
-    panel()?.setAttribute('data-rm-guard', '');
-    window.clearTimeout(guardTimer);
-    guardTimer = window.setTimeout(() => panel()?.removeAttribute('data-rm-guard'), 700);
-  }
-
   /** Open a thread. Sheet: the bottom sheet, on that thread's group. Margin
    *  column: the card, level with its passage. Otherwise (a resolved thread)
    *  the full list, scrolled to it. */
-  function openCard(id: string, opener?: Element | null, group: string[] = [id], untrusted = false): void {
+  function openCard(id: string, opener?: Element | null, group: string[] = [id]): void {
     const card = cardEl(id);
     if (!card) return;
-    if (untrusted) guardActions();
     if (isSheet()) {
       showSheet('focus', group, opener);
       card.closest('details')?.setAttribute('open', '');
@@ -963,17 +703,13 @@ function mount(panelId: string): void {
     }
     if (inMargin() && card.matches('[data-rm-status=open]')) {
       activeId = id;
-      frozen = null;
       applyOpenState();
       layout();
-      // A framed card then stays where it was placed (see `frozen`).
-      if (framed) frozen = { id, top: parseFloat(card.style.top) || 0 };
       activate(id);
       card.focus({ preventScroll: true });
       const r = doc.rects().get(id);
       if (r) {
-        const bounds = iframe ? iframe.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
-        if (r.bottom < bounds.top || r.top > bounds.bottom) doc.reveal(id);
+        if (r.bottom < 0 || r.top > window.innerHeight) doc.reveal(id);
       } else {
         card.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() });
       }
@@ -989,7 +725,6 @@ function mount(panelId: string): void {
 
   function closeCard(card: Element): void {
     activeId = null;
-    frozen = null;
     applyOpenState();
     layout();
     card.querySelector<HTMLElement>('[data-rm-summary]')?.focus({ preventScroll: true });
@@ -1017,11 +752,9 @@ function mount(panelId: string): void {
       activeId &&
       activeId !== 'composer' &&
       !target?.closest?.(`#${panelId}`) &&
-      !target?.closest?.('.rm-review-edge') &&
       target !== floating
     ) {
       activeId = null;
-      frozen = null;
       applyOpenState();
       activate(null);
       // Not synchronously: collapsing the card can shrink the page, and the
@@ -1033,13 +766,6 @@ function mount(panelId: string): void {
     if (marker) {
       const ids = (marker.getAttribute('data-rm-marker-threads') ?? '').split(' ').filter(Boolean);
       if (ids[0]) openCard(ids[0], marker, ids);
-      return;
-    }
-    const edge = target?.closest?.<HTMLElement>('[data-rm-edge]');
-    if (edge) {
-      // Only a button the island rendered, naming a thread it laid out itself.
-      const id = edgeTargets[edge.getAttribute('data-rm-edge') as 'above' | 'below'];
-      if (id) doc.reveal(id);
       return;
     }
     if (target?.closest?.('[data-rm-show-all]')) {
@@ -1104,10 +830,10 @@ function mount(panelId: string): void {
     }
   });
   // Passage → card. Never over an open composer: a draft must survive a click
-  // on the text it may be about (or a forged frame message naming a thread).
-  doc.onPassageClick((id, untrusted) => {
+  // on the text it may be about.
+  doc.onPassageClick((id) => {
     if (activeId === 'composer') return;
-    openCard(id, null, [id], untrusted);
+    openCard(id);
   });
 
   // ── After every panel morph ─────────────────────────────────────────────
@@ -1205,7 +931,7 @@ function mount(panelId: string): void {
     const order = [...from.siblings.slice(at + 1), ...from.siblings.slice(0, Math.max(at, 0)).reverse()];
     for (const id of order) {
       const card = cardEl(id);
-      if (!card || !card.matches('[data-rm-status=open]') || card.hasAttribute('data-rm-offscreen')) continue;
+      if (!card || !card.matches('[data-rm-status=open]')) continue;
       const target = card.querySelector<HTMLElement>('[data-rm-summary]');
       const el = target && target.getClientRects().length ? target : card;
       if (el.getClientRects().length) {
@@ -1229,11 +955,7 @@ function mount(panelId: string): void {
     const stillOpen = activeId === 'composer'
       ? !!composerEl()
       : !!activeId && !!cardEl(activeId)?.matches('[data-rm-status=open]');
-    if (activeId && !stillOpen) {
-      activeId = null;
-      frozen = null;
-    }
-    if (Date.now() < guardUntil) p?.setAttribute('data-rm-guard', '');
+    if (activeId && !stillOpen) activeId = null;
     syncPill();
     applyOpenState();
     observeSizes();
@@ -1253,7 +975,7 @@ function mount(panelId: string): void {
     if (refocus) {
       const from = refocus;
       const card = cardEl(from.id);
-      const usable = !!card && card.getClientRects().length > 0 && !card.hasAttribute('data-rm-offscreen');
+      const usable = !!card && card.getClientRects().length > 0;
       if (card && usable && (from.id === activeId || isSheet())) {
         card.focus({ preventScroll: true });
         refocus = null;
@@ -1274,15 +996,11 @@ function mount(panelId: string): void {
       const el = n instanceof Element ? n : n.parentElement;
       return !!el?.closest(`#${panelId}`);
     };
-    // The island's own edge buttons coming and going, and its own writes to the
-    // composer's quote preview, are not a morph.
-    const ours = (n: Node) => n instanceof HTMLElement && n.hasAttribute('data-rm-edge');
+    // The island's own writes to the composer's quote preview are not a morph.
     const relevant = (r: MutationRecord) => {
       if (!inPanel(r.target) && r.target !== document.body) return false;
       const host = r.target instanceof Element ? r.target : r.target.parentElement;
-      if (host?.closest('[data-rm-edge], [data-rm-quote-preview]')) return false;
-      const moved = [...r.addedNodes, ...r.removedNodes];
-      return !(moved.length > 0 && moved.every(ours));
+      return !host?.closest('[data-rm-quote-preview]');
     };
     if (!records.some(relevant)) return;
     const current = composerEl();
@@ -1315,9 +1033,8 @@ function mount(panelId: string): void {
 
   // ── Start ───────────────────────────────────────────────────────────────
   {
-    if (framed) body.classList.add('rm-review-framed');
     // An inline page is the viewer's own page: its panel is a rail under the bar.
-    else if (document.querySelector('#main-content .rm-page')) body.classList.add('rm-review-inline');
+    if (document.querySelector('#main-content .rm-page')) body.classList.add('rm-review-inline');
     const wide = window.matchMedia('(min-width: 1024px)');
     const modeOf = (matches: boolean) => (matches ? 'margin' : 'sheet');
     setLayout(modeOf(wide.matches));

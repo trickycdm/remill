@@ -91,8 +91,8 @@ export function excerptFrom(text: string, max = 160): string {
 }
 
 /** Where the admin opens a document: a page document in its viewer, anything
- *  else in the edit form (a page's form is raw HTML, one step further on). */
+ *  else in the edit form (a page's form is raw HTML, one step further on).
+ *  Only inline mode has a viewer. */
 export function adminDocumentHref(def: Pick<CollectionDefinition, 'slug' | 'renderMode'>, id: string): string {
-  const viewer = def.renderMode === 'frame' || def.renderMode === 'inline';
-  return `/admin/c/${def.slug}/${id}${viewer ? '/view' : ''}`;
+  return `/admin/c/${def.slug}/${id}${def.renderMode === 'inline' ? '/view' : ''}`;
 }

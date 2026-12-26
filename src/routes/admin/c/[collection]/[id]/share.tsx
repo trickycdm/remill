@@ -43,8 +43,8 @@ function parseExpiry(raw: unknown): string | undefined {
  * page never navigates, so unsaved edits in the editor behind the drawer
  * survive. Expected failures (a too-short password, a bad email) come back as
  * a flash in that same fragment rather than a toast. A plain form post still
- * gets a 303 back to the page the drawer is on (`?surface=viewer` = the framed
- * viewer, D60; otherwise the editor).
+ * gets a 303 back to the page the drawer is on (`?surface=viewer` = the page
+ * viewer; otherwise the editor).
  */
 export const onRequestPost = factory.createHandlers(requireAuth(), rateLimit('share-panel', SHARE_EMAIL_RATE_LIMIT), async (c) => {
   const body = await c.req.parseBody({ all: true });
@@ -55,8 +55,8 @@ export const onRequestPost = factory.createHandlers(requireAuth(), rateLimit('sh
   const id = pathParam(c, 'id');
   const op = String(body.op ?? '');
   const isDatastar = c.req.header('Datastar-Request') === 'true';
-  // Which page the drawer is on (a closed set, never a free URL): the framed
-  // viewer (D60) has no rail summary to refresh and returns to the view.
+  // Which page the drawer is on (a closed set, never a free URL): the page
+  // viewer has no rail summary to refresh and returns to the view.
   const surface: ShareSurface = c.req.query('surface') === 'viewer' ? 'viewer' : 'editor';
 
   const settings = await getSettings(db);

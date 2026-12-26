@@ -12,6 +12,7 @@ import { fieldLabel } from '@/lib/humanize';
 import { formatDate } from '@/lib/format-date';
 import { nowIso } from '@/lib/now';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import {
   PageHeader,
   Button,
@@ -105,6 +106,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
           description="A document needs at least two revisions before a comparison makes sense."
         />,
       ),
+      { title: adminTitle('Compare revisions') },
     );
   }
 
@@ -189,5 +191,6 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         )}
       </>,
     ),
+    { title: adminTitle('Compare revisions') },
   );
 });

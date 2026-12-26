@@ -19,6 +19,8 @@ import { getDb } from '@/db/client';
 import type { Principal } from '@/access';
 import { openShareLink } from '@/services/access';
 import * as comments from '@/services/comments';
+import { getCollectionOrThrow } from '@/services/collections';
+import { hasReviewSurface } from '@/services/sharing';
 import type { ItemGrantRecord } from '@/db/queries/grants';
 import { AppError, NotFoundError } from '@/lib/errors';
 import { REVIEWER_COOKIE, signReviewer, verifyReviewer } from '@/lib/reviewer-cookie';
@@ -95,6 +97,10 @@ export async function reviewerRequest(c: Ctx): Promise<ReviewerRequest> {
   const opened = await openShareLink(db, token, getCookie(c, 'rm_unlock'), c.env.SESSION_SECRET, now);
   if (!opened || opened.state !== 'open' || !comments.isReviewLink(opened.grant)) throw new NotFoundError('Review link');
   const grant = opened.grant;
+  // A link minted before the collection stopped showing a panel (raw, or a
+  // removed mode) must not go on accepting comments nobody can see in place.
+  const collection = await comments.reviewLinkCollection(db, grant);
+  if (!hasReviewSurface(await getCollectionOrThrow(db, collection))) throw new NotFoundError('Review link');
   const cookieId = await verifyReviewer(c.env.SESSION_SECRET, grant.id, getCookie(c, REVIEWER_COOKIE));
   const who = await comments.reviewerForLink(db, grant, cookieId);
   return {
@@ -103,7 +109,7 @@ export async function reviewerRequest(c: Ctx): Promise<ReviewerRequest> {
     token,
     base: `/s/${token}/review`,
     grant,
-    collection: await comments.reviewLinkCollection(db, grant),
+    collection,
     viewer: who.state === 'ready' ? who.viewer : null,
   };
 }

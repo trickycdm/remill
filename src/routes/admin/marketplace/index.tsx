@@ -18,6 +18,7 @@ import { nowIso } from '@/lib/now';
 import { dsRedirect } from '@/lib/datastar-response';
 import { renderSaveError } from '@/lib/save-error';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import {
   PageHeader,
   Card,
@@ -94,6 +95,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         })}
       </div>
     </AdminShell>,
+    { title: adminTitle('Marketplace') },
   );
 });
 

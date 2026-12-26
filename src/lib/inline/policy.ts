@@ -4,12 +4,11 @@
  * header (`PAGE_CSP_SOURCES`, applied by the security-headers middleware) and
  * the publish-time warnings (`pageAllows`) can never disagree.
  *
- * The page runs on remill's origin, so the isolation the frame gave (D60) is
- * gone by design: the author is trusted (D25/D63). The widening here is about
- * RESOURCES only — the same library CDNs, Google Fonts and any-https images a
- * framed page could use — on top of the site policy. `connect-src`,
- * `frame-ancestors` and `X-Frame-Options` stay as strict as the rest of the
- * site.
+ * The page runs on remill's origin with no isolation from it, by design: the
+ * author is trusted (D25/D63). The widening here is about RESOURCES only —
+ * library CDNs, Google Fonts and any-https images — on top of the site policy.
+ * `connect-src`, `frame-ancestors` and `X-Frame-Options` stay as strict as the
+ * rest of the site.
  */
 
 /** Library CDNs an inline page may load scripts, styles and fonts from. Exact

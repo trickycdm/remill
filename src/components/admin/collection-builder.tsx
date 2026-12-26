@@ -172,10 +172,11 @@ function carriedBind(
   return kept.length ? (Object.fromEntries(kept) as CollectionDefinition['bind']) : undefined;
 }
 
-/** The render-mode select's value → the definition's `renderMode` (shell is the
- *  default, stored as absent). */
+/** The render-mode select's value → the definition's `renderMode`. `shell` is
+ *  sent as chosen, not left out: the service refuses to guess a mode for a
+ *  collection stored as the removed `frame`, which passes through to be refused. */
 function renderModeOf(value: string): CollectionDefinition['renderMode'] {
-  return value === 'raw' || value === 'frame' || value === 'inline' ? value : undefined;
+  return value === 'shell' || value === 'raw' || value === 'frame' || value === 'inline' ? value : undefined;
 }
 
 /** The builder's 3-way lifecycle value for an existing definition. */
@@ -555,17 +556,22 @@ export function CollectionBuilder({
           <FormField
             fieldId="col-render-mode"
             label="Public rendering"
-            description="Branded page renders inside the site shell. Inline page shows the first html field in place, with remill's viewer and comments around it; its scripts run on this site. Framed page shows it in a sandboxed frame instead. Raw HTML serves that field as a standalone document."
+            description="Branded page renders inside the site shell. Inline page shows the first html field in place, with remill's viewer and comments around it. Raw HTML serves that field as a standalone document. In every mode, scripts in an html field run on this site."
           >
             <Select id="col-render-mode" name="render_mode">
+              {/* A collection stored in the removed mode: without its own option
+                  the browser would select `shell`, and saving anything else
+                  would run that html without anyone choosing to. */}
+              {def?.renderMode === 'frame' && (
+                <option value="frame" selected>
+                  Removed mode: choose another
+                </option>
+              )}
               <option value="shell" selected={(def?.renderMode ?? 'shell') === 'shell'}>
                 Branded page (shell)
               </option>
               <option value="inline" selected={def?.renderMode === 'inline'}>
                 Inline page
-              </option>
-              <option value="frame" selected={def?.renderMode === 'frame'}>
-                Framed page
               </option>
               <option value="raw" selected={def?.renderMode === 'raw'}>
                 Raw HTML page

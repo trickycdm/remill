@@ -11,6 +11,7 @@ import { coerceAdminForm } from '@/lib/admin-form';
 import { nowIso } from '@/lib/now';
 import { dsRedirect } from '@/lib/datastar-response';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import { PageHeader, EmptyState, Card, CardContent, Button } from '@/components/ui';
 import { GeneratedForm } from '@/components/admin/generated';
 import { renderSaveError } from '@/lib/save-error';
@@ -54,6 +55,7 @@ export const onRequestGet = factory.createHandlers(requireRole('admin'), async (
           description="Re-seed the database to restore it."
         />
       </AdminShell>,
+      { title: adminTitle('Settings') },
     );
   }
   const rebuilt = c.req.query('rebuilt');
@@ -108,6 +110,7 @@ export const onRequestGet = factory.createHandlers(requireRole('admin'), async (
         </Card>
       </div>
     </AdminShell>,
+    { title: adminTitle('Settings') },
   );
 });
 

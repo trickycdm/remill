@@ -25,6 +25,7 @@ import { listPasskeys, type PasskeySummary } from '@/services/passkeys';
 import { formatDate } from '@/lib/format-date';
 import { passkeyResultId } from '@/lib/passkey-http';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import {
   PageHeader,
   Card,
@@ -323,5 +324,6 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
       </div>
       <Script src="/src/client/passkey.ts" />
     </AdminShell>,
+    { title: adminTitle('Account') },
   );
 });

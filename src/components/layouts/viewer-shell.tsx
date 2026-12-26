@@ -1,53 +1,80 @@
 /**
  * ViewerShell — the shell around a page document: a slim remill-owned bar
  * (home mark, the page title, its visibility, the viewer's actions) and the
- * author's document below it. Two layouts:
+ * author's document below it, rendered in this page inside the `.rm-page`
+ * wrapper (`InlinePage`). The document scrolls as the page, so its scripts see
+ * a normal window. Review lays comment cards in a margin column beside the
+ * page (`body.rm-review-margin`, set by the island).
  *
- *  - `inline` (D63): the prepared document renders in this page, inside the
- *    `.rm-page` wrapper (`InlinePage`), and the document scrolls as the page —
- *    its scripts see a normal window. Review lays comment cards in a margin
- *    column beside the page (`body.rm-review-margin`, set by the island).
- *  - `frameSrc` (D60): the document fills everything below the bar in a
- *    sandboxed iframe. ONE shell for the admin view, a share link and the
- * public URL — what differs per surface is only what fills the slots: the
- * `actions` in the bar, an optional `notice` strip under it, the `review`
- * panel beside the frame, and `children` for the drawers those actions open.
+ * Layout only: `PageViewer` is its one caller and decides what fills the slots —
+ * the `actions` in the bar, an optional `notice` strip under it, the review
+ * `panel`, and `children` for the drawers those actions open.
  *
- * The iframe is the security boundary: `sandbox` WITHOUT `allow-same-origin`
- * puts the author's scripts in an opaque origin, so nothing in the document can
- * read this shell, its cookies, or call the API as the viewer. `frameSrc` is a
- * ticketed `/frame/…` URL from `mintFrameSrc` (services/frame).
+ * There is no security boundary here: the page is trusted and its scripts run
+ * on remill's own origin, as the viewer (see `@/lib/inline/policy`).
  *
  * Public-safe: no admin-shell import, no data fetching.
  */
 
 import type { Visibility } from '@/lib/visibility';
-import { cx } from '@/components/ui/cx';
 import { Wordmark } from '@/components/ui/wordmark';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { ToastHost } from '@/components/ui/toast';
 import { VisibilityStamp } from '@/components/admin/visibility-stamp';
-import { FRAME_SANDBOX } from '@/lib/frame/policy';
 import type { InlineDocument } from '@/lib/inline/document';
 import { InlinePage } from '@/components/inline-page';
 
+/**
+ * Paints the page's background behind the whole document area, as a browser does
+ * with a body's. The wrapper standing in for the body has a body's margin and
+ * only its content's height, so on its own a dark page would sit in a white
+ * border. Inline, so it runs before the first paint; again when a loaded
+ * stylesheet, the wrapper's own class or style, or the system theme may have
+ * changed it. The colour is a layer over the white canvas (transparent leaves it
+ * white), under the page's own image or gradient — which MOVES here: drawn on
+ * the wrapper too (`data-rm-canvas`, src/lib/inline/css.ts), it would show as a
+ * box. Constant string, no interpolated data.
+ */
+const CANVAS_SNIPPET = `(function () {
+  var main = document.getElementById('main-content');
+  var page = main && main.querySelector('.rm-page');
+  if (!page) return;
+  function paint() {
+    page.removeAttribute('data-rm-canvas');
+    var css = getComputedStyle(page);
+    var image = css.backgroundImage === 'none' ? '' : css.backgroundImage;
+    var to = main.style;
+    to.backgroundImage = (image && image + ', ') + 'linear-gradient(' + css.backgroundColor + ',' + css.backgroundColor + ')';
+    to.backgroundSize = image && css.backgroundSize + ', auto';
+    to.backgroundPosition = image && css.backgroundPosition + ', 0 0';
+    to.backgroundRepeat = image && css.backgroundRepeat + ', repeat';
+    to.backgroundAttachment = image && css.backgroundAttachment + ', scroll';
+    if (image) page.setAttribute('data-rm-canvas', '');
+  }
+  paint();
+  addEventListener('load', paint);
+  page.addEventListener('transitionend', function (e) { if (e.target === page) paint(); });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint);
+  new MutationObserver(paint).observe(page, { attributes: true, attributeFilter: ['class', 'style'] });
+  new MutationObserver(paint).observe(document.head, { childList: true });
+})()`;
+
 export function ViewerShell({
   title,
-  frameSrc,
-  inline,
+  page,
+  field,
   home,
   visibility,
   actions,
   notice,
-  review,
+  panel,
   editing,
   children,
 }: {
   title: string;
-  /** The ticketed content URL the iframe loads (frame mode). */
-  frameSrc?: string;
-  /** The prepared document to render in place (inline mode). */
-  inline?: { readonly page: InlineDocument; readonly field: string };
+  /** The prepared document to render in place, and the field it is stored in. */
+  page: InlineDocument;
+  field: string;
   /** Where the mark links: the admin for a signed-in owner, the site otherwise. */
   home: { readonly href: string; readonly label: string };
   /** Stamped beside the title when the page is not public (omit for viewers
@@ -56,20 +83,19 @@ export function ViewerShell({
   actions?: unknown;
   /** A status strip between the bar and the document (e.g. "an old version"). */
   notice?: unknown;
-  /** Review mode (D55 on a framed page): the server-rendered review panel,
-   *  laid out beside the frame, and the page field the frame's text belongs
-   *  to. The caller also renders the review island's `<Script>`. */
-  review?: { readonly panel: unknown; readonly field: string };
-  /** Edit mode (D69, inline layout only): marks `<main>` so the page-edit
-   *  island can find the page's current revision, where to save a text edit,
-   *  and which field the edits belong to. The caller renders the island's
-   *  `<Script>` and prepares the document with `mode: 'edit'`. */
+  /** Review mode (D55): the server-rendered review panel. The caller also
+   *  renders the review island's `<Script>`. */
+  panel?: unknown;
+  /** Edit mode (D69): marks `<main>` so the page-edit island can find the
+   *  page's current revision, where to save a text edit, and which field the
+   *  edits belong to. The caller renders the island's `<Script>` and prepares
+   *  the document with `mode: 'edit'`. */
   editing?: { readonly revision: number; readonly saveUrl: string };
   /** Drawers and dialogs the actions open. */
   children?: unknown;
 }) {
-  const bar = (
-    <>
+  return (
+    <div class="flex min-h-dvh flex-col bg-canvas">
       <a
         href="#main-content"
         class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-surface-raised focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-ink focus:shadow-md focus:outline-2 focus:outline-offset-2 focus:outline-ring"
@@ -78,12 +104,9 @@ export function ViewerShell({
       </a>
       {/* Wraps below `sm`: title on the first row, actions on the second. */}
       <header
-        data-rm-shell-bar={inline ? '' : undefined}
-        class={cx(
-          'flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 py-1.5',
-          // Inline: the document scrolls as the page, so the bar sticks.
-          inline && 'sticky top-0 z-30 bg-canvas',
-        )}
+        data-rm-shell-bar=""
+        // Sticky: the document scrolls as the page.
+        class="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 py-1.5 sticky top-0 z-30 bg-canvas"
       >
         <a
           href={home.href}
@@ -102,55 +125,23 @@ export function ViewerShell({
         </div>
       </header>
       {notice}
-    </>
-  );
-
-  if (inline) {
-    return (
-      <div class="min-h-dvh bg-canvas">
-        {bar}
-        {/* White, not a theme token: this is the DOCUMENT's canvas, and a page
-            that sets no background expects the browser default in both themes.
-            Reviewing, the comment cards sit in a column beside the page
-            on wide screens (body.rm-review-margin, set by the island) and
-            the panel follows it on narrow ones. */}
-        <main
-          id="main-content"
-          class="bg-white"
-          data-rm-editing={editing ? '' : undefined}
-          data-rm-revision={editing?.revision}
-          data-rm-edit-url={editing?.saveUrl}
-          data-rm-edit-field={editing ? inline.field : undefined}
-        >
-          <InlinePage page={inline.page} field={inline.field} />
-          {review?.panel}
-        </main>
-        {children}
-        <ToastHost />
-      </div>
-    );
-  }
-
-  return (
-    <div class="flex h-dvh flex-col bg-canvas">
-      {bar}
-      {/* Reviewing: the panel is a column beside the frame on wide screens and
-          a strip under it on narrow ones — never an overlay on the document. */}
-      <main id="main-content" class={cx('flex min-h-0 flex-1 flex-col lg:flex-row', review && 'rm-viewer-review')}>
-        <iframe
-          src={frameSrc}
-          title={title}
-          sandbox={FRAME_SANDBOX}
-          referrerpolicy="no-referrer"
-          // The review island finds the frame by this marker and learns which
-          // field its text is (src/client/review.ts).
-          data-rm-frame={review ? '' : undefined}
-          data-rm-field={review?.field}
-          // White, not a theme token: this is the DOCUMENT's canvas, and a page
-          // that sets no background expects the browser default in both themes.
-          class="block min-h-0 w-full flex-1 border-0 bg-white"
-        />
-        {review?.panel}
+      {/* White, not a theme token: this is the DOCUMENT's canvas, and a page
+          that sets no background expects the browser default in both themes.
+          It fills the window under the bar, however short the page is.
+          Reviewing, the comment cards sit in a column beside the page
+          on wide screens (body.rm-review-margin, set by the island) and
+          the panel follows it on narrow ones. */}
+      <main
+        id="main-content"
+        class="flex-1 bg-white"
+        data-rm-editing={editing ? '' : undefined}
+        data-rm-revision={editing?.revision}
+        data-rm-edit-url={editing?.saveUrl}
+        data-rm-edit-field={editing ? field : undefined}
+      >
+        <InlinePage page={page} field={field} />
+        <script dangerouslySetInnerHTML={{ __html: CANVAS_SNIPPET }} />
+        {panel}
       </main>
       {children}
       {/* Surfaces `dsError` toasts from the drawers' Datastar posts. */}

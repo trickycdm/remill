@@ -14,6 +14,7 @@ import { jsonForScript } from '@/lib/json-for-script';
 import { CLIENT_TO_SNIPPET, connectSnippets } from '@/lib/connect-snippets';
 import type { Action } from '@/access';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import { ConnectCards, SecretReveal } from '@/components/connect-cards';
 import {
   PageHeader,
@@ -222,6 +223,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
       />
       <ConnectForm roles={wizardRoles(roles)} collectionSlugs={collectionSlugs} reconnect={reconnect} />
     </AdminShell>,
+    { title: adminTitle(reconnect ? 'New token' : 'Connect an agent') },
   );
 });
 

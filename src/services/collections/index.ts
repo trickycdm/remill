@@ -38,7 +38,16 @@ import type { ErrorDetails } from '@/lib/errors';
 
 const SLUG_RE = /^[a-z][a-z0-9-]*$/;
 const KEY_RE = /^[a-z][a-z0-9_]*$/;
-const RENDER_MODES: ReadonlySet<string> = new Set(['shell', 'raw', 'frame', 'inline']);
+const RENDER_MODES: ReadonlySet<string> = new Set(['shell', 'raw', 'inline']);
+
+/** Refuses the removed `frame` mode (D73), given or stored. It names the trade:
+ *  that html was written for a sandbox, and no mode left has one. */
+const FRAME_REMOVED = {
+  path: 'renderMode',
+  message:
+    "renderMode 'frame' has been removed. Choose 'inline' (the page in remill's viewer), 'raw' (the bare page) or " +
+    "'shell' (inside the branded page). All three run the page's scripts on this site.",
+};
 
 // SEC-6: `access` and `workflow` are persisted verbatim, so they MUST be validated
 // before they reach the database. Both are CLOSED shapes. `access` carries ONLY the
@@ -119,7 +128,7 @@ export function collectionDefinitionJsonSchema(): JSONSchema {
         enum: [...RENDER_MODES],
         description:
           "How a collection with an html field renders: 'inline' (full page in the viewer, with comments), " +
-          "'frame' (sandboxed), 'raw' (bare page), 'shell' (default, inside the branded page).",
+          "'raw' (bare page), 'shell' (default, inside the branded page).",
       },
       template: { enum: [...TEMPLATE_KEYS], description: 'A designed public reading page (see list_templates).' },
       bind: {
@@ -268,10 +277,12 @@ export function validateDefinition(input: CollectionDefinition): CollectionDefin
     }
   }
   if (input.renderMode !== undefined) {
-    if (!RENDER_MODES.has(input.renderMode)) {
-      issues.push({ path: 'renderMode', message: "renderMode must be 'shell', 'raw', 'frame' or 'inline'." });
+    if (input.renderMode === 'frame') {
+      issues.push(FRAME_REMOVED);
+    } else if (!RENDER_MODES.has(input.renderMode)) {
+      issues.push({ path: 'renderMode', message: "renderMode must be 'shell', 'raw' or 'inline'." });
     } else if (input.renderMode !== 'shell' && !(input.fields ?? []).some((f) => f.type === 'html')) {
-      // In raw, frame and inline mode the FIRST html field IS the page (D27/D60/D63) —
+      // In raw and inline mode the FIRST html field IS the page (D27/D63) —
       // without one there is nothing to render.
       issues.push({
         path: 'renderMode',
@@ -484,6 +495,11 @@ export async function updateCollection(
   // Protected collections may have fields edited but not their identity changed.
   if (existing.protected && (input.slug !== slug || input.shape !== existing.shape)) {
     throw new ForbiddenError(`Cannot change the slug or shape of protected collection '${slug}'.`);
+  }
+  // An absent mode means `shell`, which runs every html field. For a collection
+  // stored in the removed sandboxed mode that has to be somebody's choice.
+  if (existing.renderMode === 'frame' && input.renderMode === undefined) {
+    throw new InputValidationError([FRAME_REMOVED]);
   }
   const def = validateDefinition({ ...input, slug, protected: existing.protected });
   const docVisibility = await publicEnableChanges(db, principal, existing, def, opts, grant, now);

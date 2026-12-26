@@ -7,7 +7,7 @@ import { pathParam } from '@/lib/http';
 import { getCollectionOrThrow } from '@/services/collections';
 import { getDocument, getRevisionData } from '@/services/documents';
 import { titleOf } from '@/lib/def-helpers';
-import { pageFieldOf } from '@/lib/frame/document';
+import { pageFieldOf } from '@/lib/page';
 import { NotFoundError } from '@/lib/errors';
 import { nowIso } from '@/lib/now';
 
@@ -27,8 +27,8 @@ function fileNameOf(title: string, fallback: string): string {
 /**
  * GET /admin/c/:collection/:id/download[?rev=N] — the page's html (the
  * collection's first `html` field) exactly as stored, as a FILE. Always an
- * attachment: the author's markup must never render on the admin origin (D60),
- * and a download opens from disk, outside it. `?rev=N` downloads a past
+ * attachment: this response must never render the author's markup itself,
+ * and a downloaded file opens from disk, outside remill. `?rev=N` downloads a past
  * revision (gated on `update`, like every read of history).
  */
 export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {

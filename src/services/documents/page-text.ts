@@ -20,7 +20,7 @@ import { editableRanges } from '@/lib/inline/editable';
 import type { EditableRange } from '@/lib/inline/edit-markup';
 import { checkInlineReplacement } from '@/lib/inline/replacement';
 import { InputValidationError } from '@/lib/errors';
-import { pageFieldOf } from '@/lib/page-field';
+import { pageOf } from '@/lib/page';
 import { updateDocument } from './index';
 
 export interface PageTextEdit {
@@ -89,11 +89,11 @@ export async function editPageText(
     collection,
     id,
     (existing, def) => {
-      const field = pageFieldOf(def);
-      const source = field === undefined ? undefined : existing.data[field];
-      if (def.renderMode !== 'inline' || field === undefined || input.field !== field || typeof source !== 'string' || source === '') {
+      const page = pageOf(def, existing.data);
+      if (page?.kind !== 'inline' || input.field !== page.field) {
         throw invalid("This page's text cannot be edited in place.");
       }
+      const { field, html: source } = page;
 
       // The cheap, bounded check first; the checks below parse the whole page.
       const check = checkInlineReplacement(html);

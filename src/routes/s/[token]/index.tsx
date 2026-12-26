@@ -20,14 +20,13 @@ import { nowIso } from '@/lib/now';
 import { rateLimit, consumeRateLimit, SHARE_UNLOCK_RATE_LIMIT, SHARE_UNLOCK_LINK_RATE_LIMIT } from '@/middleware/rate-limit';
 import { hashToken } from '@/lib/token';
 import { PublicShell, PublicNotFound } from '@/components/layouts/public-shell';
-import { DocumentView, rawPageHtml } from '@/components/document-view';
+import { DocumentView } from '@/components/document-view';
+import { RetiredPage } from '@/components/retired-page';
 import { Card, CardContent, Button, FormField, Input } from '@/components/ui';
 import { isReviewLink } from '@/services/comments';
 import { reviewerRequest, reviewerPanel } from '@/lib/review-http';
-import { ViewerShell } from '@/components/layouts/viewer-shell';
-import { framePageHtml, pageFieldOf } from '@/lib/frame/document';
-import { mintFrameSrc } from '@/services/frame';
-import { inlinePageHtml, prepareInlineDocument } from '@/lib/inline/document';
+import { PageViewer } from '@/components/viewer/page-viewer';
+import { pageOf } from '@/lib/page';
 import { usePagePolicy } from '@/middleware/security-headers';
 
 const factory = createFactory<{ Bindings: Env }>();
@@ -142,51 +141,34 @@ export const onRequestGet = factory.createHandlers(async (c) => {
     const { doc, def } = await getSharedDocument(db, grant, now);
     if (wantsJson) return c.json({ data: doc });
     // Raw mode (D27): the html field IS the page (JSON arm stays first above).
-    const raw = rawPageHtml(def, doc);
-    if (raw !== null) return c.html(raw);
-    // Inline mode (D63): the page renders in the viewer shell, in place. A
-    // review link adds the review panel beside it. `bare`: a capability URL
-    // advertises nothing but its title.
-    const inlineHtml = inlinePageHtml(def, doc.data);
-    if (inlineHtml !== null) {
-      usePagePolicy(c);
+    const page = pageOf(def, doc.data);
+    if (page?.kind === 'raw') return c.html(page.html);
+    // A removed display mode: the notice, and no review panel.
+    if (page?.kind === 'retired') {
       c.header('Cache-Control', 'private, no-store');
       const title = titleOf(def, doc);
-      const field = pageFieldOf(def) ?? '';
-      const panel = isReviewLink(grant) ? await reviewerPanel(await reviewerRequest(c)) : null;
       return c.render(
-        <ViewerShell
-          title={title}
-          inline={{ page: prepareInlineDocument(inlineHtml), field }}
-          home={{ href: '/', label: `${settings.siteName?.trim() || 'remill'} home` }}
-          review={panel ? { panel, field } : undefined}
-        >
-          {panel ? <Script src="/src/client/review.ts" /> : null}
-        </ViewerShell>,
+        <PublicShell settings={settings}>
+          <RetiredPage title={title} />
+        </PublicShell>,
         { title, bare: true, noindex: true },
       );
     }
-    // Frame mode (D60): the page renders in the viewer shell's sandboxed
-    // iframe. The ticket names THIS link as the viewer, so the content read
-    // re-checks the grant — and is only ever minted past the password gate
-    // above. Never cacheable: the ticket is short-lived. `bare`: a capability
-    // URL advertises nothing but its title.
-    if (framePageHtml(def, doc.data) !== null) {
+    // Inline mode (D63): the page renders in the viewer shell, in place. A
+    // review link adds the review panel beside it. `bare`: a capability URL
+    // advertises nothing but its title.
+    if (page) {
+      usePagePolicy(c);
       c.header('Cache-Control', 'private, no-store');
       const title = titleOf(def, doc);
-      const reader = { ...anonymousPrincipal('rest'), linkId: grant.subjectId };
-      // A review link (D55) adds the review panel beside the frame.
-      const field = pageFieldOf(def);
-      const panel = isReviewLink(grant) && field ? await reviewerPanel(await reviewerRequest(c)) : null;
+      const panel = isReviewLink(grant) ? await reviewerPanel(await reviewerRequest(c)) : null;
       return c.render(
-        <ViewerShell
+        <PageViewer
           title={title}
-          frameSrc={await mintFrameSrc(c.env.SESSION_SECRET, reader, doc.id, now)}
+          page={page}
           home={{ href: '/', label: `${settings.siteName?.trim() || 'remill'} home` }}
-          review={panel && field ? { panel, field } : undefined}
-        >
-          {panel ? <Script src="/src/client/review.ts" /> : null}
-        </ViewerShell>,
+          panel={panel}
+        />,
         { title, bare: true, noindex: true },
       );
     }

@@ -73,3 +73,28 @@ ideas stay here until promoted. Brainstormed 2026-07-17.
   answer). (2) `canSeeInternals` (`src/services/collections/index.ts`) keys on the principal
   holding `manage_schema` and ignores the token's scope mask, so a narrowly scoped token minted
   for a schema manager still lists every collection, private ones included.
+- **Let HTML pages load more (owner's wish, 2026-12-26).** An inline page can use scripts and
+  styles from three CDNs, Google Fonts and any https image. It cannot embed other sites (YouTube,
+  maps), call outside APIs, play video hosted elsewhere, or load a script from anywhere else
+  (`src/lib/inline/policy.ts`). The owner is the only publisher and wants pages unrestricted in
+  look, feel and functionality. Page scripts run as the signed-in viewer, so what this adds is a
+  way out: a bad third-party script could send what it reads to another site. Needs its own
+  decision.
+- **From the 2026-12-23 sweep, not yet planned:** one inbox for comments across documents; one list
+  of every live share link; D1's limit on query variables for a document shared with very many
+  people; large imports; how long audit rows are kept (they are never removed).
+- **Two request bodies still trust the declared length.** `/mcp` (8 MiB) and the import route
+  (10 MiB) check `Content-Length` only, so a request without that header is not capped before it is
+  read. `textBody` (`src/lib/api.ts`) does it properly.
+- **A chart's own title can blur a comment's position.** On an inline page the server leaves out the
+  text of an SVG `<title>` when it works out where a comment sits (`src/lib/anchor/canonical.ts`,
+  `document` profile); the browser (`src/client/review.ts`) counts it. The quote is still found by
+  its text, so only repeated or adjacent text is at risk. Likely fix: read the page field through `prepareInlineDocument` first, so both sides see the
+  same markup and the `document` profile goes; it moves stored offsets, so test re-anchoring.
+- **Older findings from the D73 security review (2026-12-26), none new and none urgent on a
+  one-person install.** (1) `DELETE /api/c/:collection/:id/grants` checks permission on the document
+  in the URL, then deletes by grant id alone (`revokeItemGrant`), so someone with `manage_access` on
+  one collection could remove a grant in another if they knew its id: add the document id to the
+  delete. (2) `/oauth/register` reads its body with no size cap at all, only a rate limit.
+  (3) A share link opened as JSON sends no `Cache-Control`. (4) The session cookie may be set on
+  publicly cacheable `/media` responses: check, then skip the session there.

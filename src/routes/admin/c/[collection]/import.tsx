@@ -10,6 +10,7 @@ import { BadRequestError } from '@/lib/errors';
 import { MAX_IMPORT_BODY_BYTES } from '@/lib/api';
 import { nowIso } from '@/lib/now';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import {
   PageHeader,
   Button,
@@ -134,6 +135,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
     <AdminShell user={getUser(c)} current="content">
       <ImportPage def={def} slug={slug} />
     </AdminShell>,
+    { title: adminTitle(`Import ${def.name}`) },
   );
 });
 
@@ -164,5 +166,6 @@ export const onRequestPost = factory.createHandlers(requireAuth(), async (c) => 
     <AdminShell user={getUser(c)} current="content">
       <ImportPage def={def} slug={slug} result={result} />
     </AdminShell>,
+    { title: adminTitle(`Import ${def.name}`) },
   );
 });

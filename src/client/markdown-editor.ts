@@ -8,8 +8,7 @@
  * whole-form `@post` — work exactly as without JS. No JS ⇒ the textarea simply
  * stays visible; nothing breaks.
  *
- * Loaded ONLY from the editor route files (vite-ssr-components discovers
- * <Script> in routes, not shared components). Must tolerate pages without any
+ * Loaded only by the editor routes. Must tolerate pages without any
  * `[data-md-editor]` target.
  */
 

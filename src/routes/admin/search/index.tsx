@@ -16,6 +16,7 @@ import { listCollections } from '@/services/collections';
 import { adminDocumentHref } from '@/lib/def-helpers';
 import { snippetToHtml } from '@/lib/fts';
 import { AdminShell } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import { PageHeader, Card, CardContent, Badge, EmptyState, Button } from '@/components/ui';
 
 const factory = createFactory<{ Bindings: Env }>();
@@ -128,5 +129,6 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         </nav>
       ) : null}
     </AdminShell>,
+    { title: adminTitle('Search') },
   );
 });

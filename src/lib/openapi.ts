@@ -500,7 +500,7 @@ function staticPaths(): Record<string, unknown> {
         tags: ['Pages'],
         summary: 'Publish a standalone HTML page (D62)',
         description:
-          'Creates a page in the built-in pages collection, shown in the framed viewer. Send the page as text/html (metadata in the query string) or as JSON; the JSON form may also mint a share or review link in the same call. The title defaults to the page\'s <title>, then its first <h1>. Pages are private until shared. `warnings` lists what the frame will block (off-allowlist scripts and styles, network calls, storage). Body cap 2 MiB. Requires create on the pages collection.',
+          'Creates a page in the built-in pages collection, shown in the viewer. Send the page as text/html (metadata in the query string) or as JSON; the JSON form may also mint a share or review link in the same call. The title defaults to the page\'s <title>, then its first <h1>. Pages are private until shared. `warnings` lists what will not load or run (off-allowlist scripts, styles and images, network calls to other sites). Body cap 2 MiB. Requires create on the pages collection.',
         parameters: pageQuery,
         requestBody: pageBody,
         responses: { '201': { description: `Created ${pageResult}` } },

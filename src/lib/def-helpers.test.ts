@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { titleFieldOf, titleOf, publicUrlOf, readingPageOf } from '@/lib/def-helpers';
+import { titleFieldOf, titleOf, publicUrlOf, readingPageOf, adminDocumentHref } from '@/lib/def-helpers';
 import type { CollectionDefinition, FieldDescriptor } from '@/fields/types';
 
 const def = (
@@ -110,5 +110,17 @@ describe('readingPageOf — the admin link to a document\'s styled reading page'
 
   it('is undefined for a non-publicRead collection with no template', () => {
     expect(readingPageOf(def(fields), { id: 'doc_x', data: {}, status: 'published' })).toBeUndefined();
+  });
+});
+
+describe('adminDocumentHref — only an inline page opens in the viewer', () => {
+  it.each([
+    ['inline', '/admin/c/pages/doc_1/view'],
+    ['raw', '/admin/c/pages/doc_1'],
+    ['frame', '/admin/c/pages/doc_1'],
+    ['shell', '/admin/c/pages/doc_1'],
+    [undefined, '/admin/c/pages/doc_1'],
+  ] as const)('%s → %s', (renderMode, href) => {
+    expect(adminDocumentHref({ slug: 'pages', renderMode }, 'doc_1')).toBe(href);
   });
 });

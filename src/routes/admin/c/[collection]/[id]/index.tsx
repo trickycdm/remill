@@ -27,6 +27,7 @@ import { InputValidationError } from '@/lib/errors';
 import { nowIso } from '@/lib/now';
 import { dsRedirect } from '@/lib/datastar-response';
 import { AdminShell, navKeyForCollection } from '@/components/layouts/admin-shell';
+import { adminTitle } from '@/lib/admin-title';
 import { PageHeader, Button, Badge } from '@/components/ui';
 import { formatDate } from '@/lib/format-date';
 import { GeneratedForm } from '@/components/admin/generated';
@@ -131,8 +132,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
 
   return c.render(
     <AdminShell user={user} current={navKeyForCollection(slug)}>
-      {/* Editor islands (D38) — Scripts live in ROUTE files (vite-ssr-components
-          only discovers them here + layouts.tsx, never in shared components). */}
+      {/* Editor islands (D38) — loaded on the editor routes only. */}
       <Script src="/src/client/markdown-editor.ts" />
       <Script src="/src/client/media-picker.ts" />
       <Script src="/src/client/relation-picker.ts" />
@@ -219,6 +219,7 @@ export const onRequestGet = factory.createHandlers(requireAuth(), async (c) => {
         <ShareDrawer slug={slug} id={id} def={def} doc={doc} overview={overview} settings={settings} />
       ) : null}
     </AdminShell>,
+    { title: adminTitle(docTitle) },
   );
 });
 
